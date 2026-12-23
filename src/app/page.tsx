@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Flame, Star, Compass, Play, Pause, ArrowLeft, ChevronRight, VolumeX, Volume2, Search, Heart, FolderHeart, Download, Laptop, Home } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getOfflineTracks, getOfflineTrackBlobUrl } from '@/lib/offlineStorage';
+import { addFavorite, removeFavorite, syncLocalFavoritesToSupabase } from '@/lib/db';
 import dynamic from 'next/dynamic';
 const AuthModal = dynamic(() => import('@/components/AuthModal'), { ssr: false });
 import Image from 'next/image';
@@ -17,12 +18,13 @@ import { TopHeader } from '@/components/muse/TopHeader';
 import { MusicCarousel } from '@/components/muse/MusicCarousel';
 import { PremiumMusicCard } from '@/components/muse/PremiumMusicCard';
 import { FeaturedPlaylistCard } from '@/components/muse/FeaturedPlaylistCard';
+import { SargamHeroShowcase } from '@/components/muse/SargamHeroShowcase';
 const VirtualHarmonium = dynamic(() => import('@/components/muse/VirtualHarmonium').then(mod => ({ default: mod.VirtualHarmonium })), { ssr: false });
 
 const FEATURED_PLAYLISTS = [
-  { id: 'f-1', title: 'Top 50 Global', query: 'Global Hits', image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=600&fit=crop' },
-  { id: 'f-2', title: 'Chill Vibes', query: 'Lofi Chill', image: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=600&fit=crop' },
-  { id: 'f-3', title: 'New in Bollywood', query: 'Latest Bollywood', image: 'https://images.unsplash.com/photo-1498038432885-c6f3f1b912ee?q=80&w=600&fit=crop' }
+  { id: 'f-1', title: 'Top 50 Global', query: 'Global Hits', image: '/default-cover.svg' },
+  { id: 'f-2', title: 'Chill Vibes', query: 'Lofi Chill', image: '/default-cover.svg' },
+  { id: 'f-3', title: 'New in Bollywood', query: 'Latest Bollywood', image: '/default-cover.svg' }
 ];
 
 export default function FuturisticMusicPage() {
@@ -35,7 +37,7 @@ export default function FuturisticMusicPage() {
   const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState('home');
-  const [mainTab, setMainTab] = useState<'home'|'harmonium'|'music'>('home');
+  const [mainTab, setMainTab] = useState<'home'|'music'|'harmonium'>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -49,6 +51,9 @@ export default function FuturisticMusicPage() {
   const [memoriesLimit, setMemoriesLimit] = useState(50);
   const [downloadQueue, setDownloadQueue] = useState<any[]>([]);
   const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchGroups, setSearchGroups] = useState<{ artists: any[]; songs: any[]; related: any[] }>({ artists: [], songs: [], related: [] });
+  const [moreResults, setMoreResults] = useState<any[]>([]);
+  const [dynamicPlaylists, setDynamicPlaylists] = useState<any[]>(FEATURED_PLAYLISTS);
   const [isSearching, setIsSearching] = useState(false);
   const [searchLimit, setSearchLimit] = useState(24);
 
@@ -123,13 +128,17 @@ export default function FuturisticMusicPage() {
   useEffect(() => {
     setMounted(true);
     getOfflineTracks().then(tracks => setDownloadQueue(tracks));
-    const savedFavs = localStorage.getItem('masti_favorites');
+    const savedFavs = localStorage.getItem('sargam_favorites') || localStorage.getItem('masti_favorites');
     if (savedFavs) {
       try { setFavorites(JSON.parse(savedFavs)); } catch (e) {}
     }
     fetch('/extracted_songs.json').then(r => r.json()).then(data => setMemories(data)).catch(() => {});
     fetchAllFeeds();
   }, []);
+
+  useEffect(() => {
+    if (user) void syncLocalFavoritesToSupabase(user.uid);
+  }, [user]);
 
   const fetchAllFeeds = async () => {
     setLoadingFeeds(true);
@@ -149,6 +158,30 @@ export default function FuturisticMusicPage() {
       setRecentlyAdded(recent);
       setRecommended(rec);
       if (queue.length === 0 && trend.length > 0) setQueue(trend);
+
+      // Load dynamic featured sections & featured tracks from Supabase if available
+      try {
+        const { getFeaturedContent, getPublicFeaturedSections } = await import('@/lib/db');
+        const [featuredTracks, sections] = await Promise.all([
+          getFeaturedContent('trending_hits'),
+          getPublicFeaturedSections(),
+        ]);
+        if (Array.isArray(featuredTracks) && featuredTracks.length > 0) {
+          setTrendingSongs([...featuredTracks, ...trend]);
+        }
+        if (Array.isArray(sections) && sections.length > 0) {
+          setDynamicPlaylists(
+            sections.map((s: any) => ({
+              id: s.id,
+              title: s.title,
+              subtitle: s.subtitle,
+              query: s.query_or_playlist_id || s.title,
+              image: s.banner_url || '',
+              badge: s.item_type === 'banner' ? 'Spotlight' : 'Curated',
+            }))
+          );
+        }
+      } catch {}
     } catch (e) {
       console.error("Failed to fetch feeds:", e);
     } finally {
@@ -164,38 +197,58 @@ export default function FuturisticMusicPage() {
   }, [activeLetter]);
 
   const handleSearch = async (query: string) => {
-    if (!query.trim()) {
+    const trimmed = (query || '').trim();
+    if (!trimmed) {
       setSearchResults([]);
+      setSearchGroups({ artists: [], songs: [], related: [] });
+      setMoreResults([]);
       setIsSearching(false);
       return;
     }
     setIsSearching(true);
     setSearchLimit(24);
     try {
-      const res = await fetch(`/api/songs?query=${encodeURIComponent(query)}&limit=50`);
+      const res = await fetch(`/api/songs?query=${encodeURIComponent(trimmed)}&limit=50`);
       const data = await res.json();
-      setSearchResults(data.results || []);
-    } catch (e) {
+      const results = Array.isArray(data.results) ? data.results : [];
+      setSearchResults(results);
+      setSearchGroups(
+        data.groups && typeof data.groups === 'object'
+          ? {
+              artists: Array.isArray(data.groups.artists) ? data.groups.artists : [],
+              songs: Array.isArray(data.groups.songs) ? data.groups.songs : [],
+              related: Array.isArray(data.groups.related) ? data.groups.related : [],
+            }
+          : { artists: [], songs: results, related: [] }
+      );
+      setMoreResults(Array.isArray(data.moreResults) ? data.moreResults : []);
+    } catch {
       setSearchResults([]);
+      setSearchGroups({ artists: [], songs: [], related: [] });
+      setMoreResults([]);
     } finally {
       setIsSearching(false);
     }
   };
 
-  const toggleFavorite = React.useCallback((song: any, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setFavorites(prev => {
-      const isFav = prev.some(f => f.id === song.id || f.url === song.url);
-      let newFavs;
-      if (isFav) {
-        newFavs = prev.filter(f => f.id !== song.id && f.url !== song.url);
-      } else {
-        newFavs = [song, ...prev];
-      }
-      localStorage.setItem('masti_favorites', JSON.stringify(newFavs));
-      return newFavs;
-    });
-  }, []);
+  const toggleFavorite = React.useCallback((song: any, event?: React.MouseEvent) => {
+    if (event) event.stopPropagation();
+    const isFav = favorites.some(favorite =>
+      (favorite.id && song.id && String(favorite.id) === String(song.id))
+      || (favorite.url && song.url && favorite.url === song.url)
+    );
+    const newFavs = isFav
+      ? favorites.filter(favorite => !((favorite.id && song.id && String(favorite.id) === String(song.id)) || (favorite.url && song.url && favorite.url === song.url)))
+      : [song, ...favorites];
+    setFavorites(newFavs);
+    localStorage.setItem('sargam_favorites', JSON.stringify(newFavs));
+    if (user) {
+      void (isFav ? removeFavorite(user.uid, String(song.id)) : addFavorite(user.uid, song))
+        .then(result => {
+          if (!result.success) console.warn('[favorites] Database sync failed:', result.error);
+        });
+    }
+  }, [favorites, user]);
 
   const handleDownload = React.useCallback((song: any, e: React.MouseEvent) => {}, []);
   const handlePlaySong = React.useCallback(async (song: any, contextQueue?: any[]) => {
@@ -211,7 +264,7 @@ export default function FuturisticMusicPage() {
   if (!mounted) return <div className="min-h-screen w-full bg-[#050505]" />;
 
   return (
-    <div className="min-h-screen w-full bg-[#050505] text-white flex overflow-hidden font-sans">
+    <div className="min-h-screen w-full bg-[#09060e] text-white flex overflow-hidden font-sans">
       <Sidebar 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
@@ -224,10 +277,10 @@ export default function FuturisticMusicPage() {
       />
 
       <main className="flex-1 h-screen overflow-y-auto custom-scrollbar relative z-10">
-        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.15)_0%,_transparent_70%)] pointer-events-none rounded-full" />
-        <div className="absolute top-[40%] left-0 w-[400px] h-[400px] bg-[radial-gradient(circle_at_center,_rgba(236,72,153,0.15)_0%,_transparent_70%)] pointer-events-none rounded-full" />
+        <div className="absolute top-0 right-0 w-[280px] sm:w-[500px] h-[280px] sm:h-[500px] bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.15)_0%,_transparent_70%)] pointer-events-none rounded-full" />
+        <div className="absolute top-[40%] left-0 w-[250px] sm:w-[400px] h-[250px] sm:h-[400px] bg-[radial-gradient(circle_at_center,_rgba(236,72,153,0.15)_0%,_transparent_70%)] pointer-events-none rounded-full" />
         
-        <div className="p-4 md:p-10 max-w-7xl mx-auto w-full pb-[180px]">
+        <div className="p-3 sm:p-6 md:p-10 max-w-7xl mx-auto w-full pb-44 lg:pb-36">
           <TopHeader 
             setMenuOpen={setMenuOpen} 
             searchQuery={searchQuery}
@@ -241,14 +294,14 @@ export default function FuturisticMusicPage() {
               <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="space-y-4">
                 
                 {/* Main Navigation Tabs */}
-                <div className="flex items-center justify-center mb-8">
-                  <div className="bg-white/5 backdrop-blur-md border border-white/10 p-1.5 rounded-full flex gap-2 shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
-                    {['home', 'harmonium', 'music'].map(tab => (
+                <div className="flex items-center justify-center mb-6 sm:mb-8 w-full">
+                  <div className="bg-white/5 backdrop-blur-md border border-white/10 p-1 sm:p-1.5 rounded-full flex gap-1 sm:gap-2 shadow-[0_10px_30px_rgba(0,0,0,0.5)] overflow-x-auto no-scrollbar-on-mobile max-w-full touch-momentum">
+                    {['home', 'music', 'harmonium'].map(tab => (
                       <button 
                         key={tab}
                         onClick={() => setMainTab(tab as any)}
                         className={cn(
-                          "px-8 py-2.5 rounded-full text-sm font-bold capitalize transition-all duration-300",
+                          "px-3.5 sm:px-6 md:px-8 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-bold capitalize transition-all duration-300 shrink-0 active:scale-95",
                           mainTab === tab 
                             ? "bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white shadow-[0_0_20px_rgba(139,92,246,0.3)]" 
                             : "text-white/50 hover:text-white hover:bg-white/10"
@@ -263,6 +316,23 @@ export default function FuturisticMusicPage() {
                 <AnimatePresence mode="wait">
                   {mainTab === 'home' && (
                     <motion.div key="main-home" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
+                      <SargamHeroShowcase
+                        heroTrack={trendingSongs[0] || topCharts[0] || null}
+                        playlists={dynamicPlaylists}
+                        chartTracks={topCharts.length > 0 ? topCharts : trendingSongs}
+                        currentTrackId={currentTrack?.id || null}
+                        isPlaying={isBGActive}
+                        favorites={favorites}
+                        onPlayTrack={(song, q) => handlePlaySong(song, q)}
+                        onToggleFavorite={(song, e) => toggleFavorite(song, e)}
+                        onQuickSearch={(q) => {
+                          setSearchQuery(q);
+                          setActiveTab('search');
+                          void handleSearch(q);
+                        }}
+                        onOpenHarmonium={() => setMainTab('harmonium')}
+                      />
+
                       <MusicCarousel 
                         title="Trending Hits" 
                         subtitle="Ranked by community vibes"
@@ -309,7 +379,7 @@ export default function FuturisticMusicPage() {
                       
                       <MusicCarousel 
                         title="Popular Artists" 
-                        badge="MASTI"
+                        badge="SARGAM"
                         loading={loadingFeeds}
                         items={popularArtists}
                         renderItem={(song) => (
@@ -354,7 +424,7 @@ export default function FuturisticMusicPage() {
                       {recentlyPlayed.length > 0 && (
                         <MusicCarousel 
                           title="Continue Listening" 
-                          badge="MASTI"
+                          badge="SARGAM"
                           loading={false}
                           items={recentlyPlayed.slice(0, 8)}
                           renderItem={(song) => (
@@ -418,15 +488,15 @@ export default function FuturisticMusicPage() {
                           <h3 className="text-xl font-bold tracking-tight text-white">A-Z Browse</h3>
                           <p className="text-sm text-white/40 font-medium">Filter songs alphabetically</p>
                         </div>
-                        <div className="flex gap-2 overflow-x-auto pb-4 no-scrollbar-on-mobile snap-x snap-mandatory px-1">
+                        <div className="flex gap-1.5 sm:gap-2 overflow-x-auto pb-4 no-scrollbar-on-mobile snap-x snap-mandatory touch-momentum px-1">
                           {'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(letter => (
                             <button
                               key={letter}
                               onClick={() => setActiveLetter(letter)}
                               className={cn(
-                                "shrink-0 w-10 h-10 rounded-full font-bold transition-all border snap-center",
+                                "shrink-0 w-8 h-8 sm:w-10 sm:h-10 text-xs sm:text-sm rounded-full font-bold transition-all border snap-center active:scale-95",
                                 activeLetter === letter 
-                                  ? "bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-[0_0_15px_rgba(139,92,246,0.5)] scale-110"
+                                  ? "bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-[0_0_15px_rgba(139,92,246,0.5)] scale-110" 
                                   : "bg-white/5 text-white/60 border-white/10 hover:bg-white/10 hover:text-white"
                               )}
                             >
@@ -439,7 +509,7 @@ export default function FuturisticMusicPage() {
                           <div className="mt-4">
                             <MusicCarousel 
                               title={`Songs starting with ${activeLetter}`}
-                              badge="MASTI"
+                              badge="SARGAM"
                               loading={false}
                               items={azSongs}
                               renderItem={(song) => (
@@ -472,44 +542,114 @@ export default function FuturisticMusicPage() {
             )}
 
             {activeTab === 'search' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-8">
-                <h3 className="text-2xl font-bold mb-6">Search Results</h3>
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 space-y-10">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h3 className="text-2xl font-black tracking-tight text-white">
+                    {searchQuery.trim() ? `Results for "${searchQuery.trim()}"` : 'Search Results'}
+                  </h3>
+                  {!isSearching && searchResults.length > 0 && (
+                    <span className="text-xs font-bold text-white/40">{searchResults.length} unique tracks</span>
+                  )}
+                </div>
                 {isSearching ? (
-                  <div className="flex flex-wrap gap-6">
-                    {[1, 2, 3, 4].map(idx => (
-                      <div key={idx} className="w-48 h-64 rounded-2xl bg-[#111] animate-pulse border border-white/5" />
+                  <div className="flex flex-wrap gap-5">
+                    {[1, 2, 3, 4, 5, 6].map((idx) => (
+                      <div key={idx} className="w-44 sm:w-48 h-60 rounded-[20px] bg-white/[0.04] animate-pulse border border-white/5" />
                     ))}
                   </div>
-                ) : searchResults.length > 0 ? (
-                  <>
-                    <div className="flex flex-wrap gap-6">
-                      {searchResults.slice(0, searchLimit).map((song, i) => (
-                        <PremiumMusicCard 
-                          key={i}
-                          song={song} 
-                          contextQueue={searchResults}
-                              onClick={handlePlaySong} 
-                          onFav={toggleFavorite} 
-                          onDl={handleDownload} 
-                          isFav={favorites.some(f => f.id === song.id)} 
-                          isActive={currentTrack?.id === song.id}
-                          isPlaying={isBGActive}
-                        />
-                      ))}
-                    </div>
-                    {searchResults.length > searchLimit && (
-                      <div className="flex justify-center mt-10">
-                        <button 
-                          onClick={() => setSearchLimit(prev => prev + 24)}
-                          className="px-8 py-3 rounded-full bg-white/5 border border-white/10 text-white font-medium hover:bg-white/10 hover:border-white/20 transition-all"
-                        >
-                          Load More Results
-                        </button>
-                      </div>
+                ) : searchResults.length > 0 || moreResults.length > 0 ? (
+                  <div className="space-y-10">
+                    {searchGroups.artists.length > 0 && (
+                      <section className="space-y-4">
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-[#EC4899]">Artists</h4>
+                        <div className="flex flex-wrap gap-4 sm:gap-5">
+                          {searchGroups.artists.map((song) => (
+                            <PremiumMusicCard
+                              key={`artist-${song.id}`}
+                              song={song}
+                              contextQueue={searchGroups.artists}
+                              onClick={handlePlaySong}
+                              onFav={toggleFavorite}
+                              onDl={handleDownload}
+                              isFav={favorites.some((f) => String(f.id) === String(song.id))}
+                              isActive={currentTrack?.id === song.id}
+                              isPlaying={isBGActive}
+                            />
+                          ))}
+                        </div>
+                      </section>
                     )}
-                  </>
+
+                    {searchGroups.songs.length > 0 && (
+                      <section className="space-y-4">
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-[#8B5CF6]">Songs</h4>
+                        <div className="flex flex-wrap gap-4 sm:gap-5">
+                          {searchGroups.songs.map((song) => (
+                            <PremiumMusicCard
+                              key={`song-${song.id}`}
+                              song={song}
+                              contextQueue={searchGroups.songs}
+                              onClick={handlePlaySong}
+                              onFav={toggleFavorite}
+                              onDl={handleDownload}
+                              isFav={favorites.some((f) => String(f.id) === String(song.id))}
+                              isActive={currentTrack?.id === song.id}
+                              isPlaying={isBGActive}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {searchGroups.related.length > 0 && (
+                      <section className="space-y-4">
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/45">Related</h4>
+                        <div className="flex flex-wrap gap-4 sm:gap-5">
+                          {searchGroups.related.slice(0, searchLimit).map((song) => (
+                            <PremiumMusicCard
+                              key={`related-${song.id}`}
+                              song={song}
+                              contextQueue={searchGroups.related}
+                              onClick={handlePlaySong}
+                              onFav={toggleFavorite}
+                              onDl={handleDownload}
+                              isFav={favorites.some((f) => String(f.id) === String(song.id))}
+                              isActive={currentTrack?.id === song.id}
+                              isPlaying={isBGActive}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {moreResults.length > 0 && (
+                      <section className="space-y-4">
+                        <div className="flex items-center gap-2.5">
+                          <h4 className="text-sm font-black uppercase tracking-[0.2em] text-red-400">More results</h4>
+                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-300">
+                            YouTube
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-4 sm:gap-5">
+                          {moreResults.map((song) => (
+                            <PremiumMusicCard
+                              key={`yt-${song.id}`}
+                              song={song}
+                              contextQueue={moreResults}
+                              onClick={handlePlaySong}
+                              onFav={toggleFavorite}
+                              onDl={handleDownload}
+                              isFav={favorites.some((f) => String(f.id) === String(song.id))}
+                              isActive={currentTrack?.id === song.id}
+                              isPlaying={isBGActive}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </div>
                 ) : (
-                  <p className="text-white/40">Enter a term to search across streams.</p>
+                  <p className="text-white/40 text-sm">Enter an artist or song name to search across Sargam streams.</p>
                 )}
               </motion.div>
             )}
@@ -541,7 +681,7 @@ export default function FuturisticMusicPage() {
                     <div className="flex flex-wrap gap-6">
                       {memories.slice(0, memoriesLimit).map((song, i) => (
                         <PremiumMusicCard 
-                          key={i}
+                          key={`mem-${song.id || i}`}
                           song={song} 
                           contextQueue={memories}
                           onClick={handlePlaySong} 
@@ -596,7 +736,7 @@ export default function FuturisticMusicPage() {
                   <div className="flex flex-wrap gap-6">
                     {likedSongs.map((song, i) => (
                       <PremiumMusicCard
-                        key={i}
+                        key={`liked-${song.id || i}`}
                         song={song}
                         contextQueue={likedSongs}
                         onClick={handlePlaySong}
@@ -704,7 +844,7 @@ export default function FuturisticMusicPage() {
             {['favorites', 'downloads'].includes(activeTab) && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col items-center justify-center py-20 text-center">
                 <Compass className="w-16 h-16 text-white/10 mb-4" />
-                <p className="text-white/40">Switch back to Home to browse the Masti feeds.</p>
+                <p className="text-white/40">Switch back to Home to browse the Sargam feeds.</p>
               </motion.div>
             )}
           </AnimatePresence>

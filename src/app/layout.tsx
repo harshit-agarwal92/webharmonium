@@ -27,23 +27,23 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://masti.app"),
-  title: "Masti Music | Nonstop Vibe",
-  description: "A fun, modern web harmonium and music streaming application.",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://sargam.app"),
+  title: "Sargam | Stream Music & Play Harmonium",
+  description: "A sleek, database-driven music streaming platform and virtual harmonium.",
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: "Masti Music | Nonstop Vibe",
-    description: "A fun, modern web harmonium and music streaming application.",
-    url: "https://masti.app",
-    siteName: "Masti Music",
+    title: "Sargam | Stream Music & Play Harmonium",
+    description: "A sleek, database-driven music streaming platform and virtual harmonium.",
+    url: "https://sargam.app",
+    siteName: "Sargam",
     images: [
       {
         url: "/og-image.jpg",
         width: 1200,
         height: 630,
-        alt: "Masti Music App",
+        alt: "Sargam Music App",
       },
     ],
     locale: "en_US",
@@ -51,14 +51,14 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Masti Music | Nonstop Vibe",
-    description: "A fun, modern web harmonium and music streaming application.",
-    creator: "@mastimusic",
+    title: "Sargam | Stream Music & Play Harmonium",
+    description: "A sleek, database-driven music streaming platform and virtual harmonium.",
+    creator: "@sargammusic",
   },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    title: "Masti Music",
+    title: "Sargam",
     statusBarStyle: "black-translucent",
   },
 };

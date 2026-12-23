@@ -4,7 +4,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Play, Pause, Plus, Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import Image from 'next/image';
+import { SafeCoverImage } from '@/components/SafeCoverImage';
 
 interface PremiumMusicCardProps {
   song: any;
@@ -20,92 +20,95 @@ interface PremiumMusicCardProps {
 export const PremiumMusicCard = React.memo(function PremiumMusicCard({
   song, onClick, onFav, onDl, isFav, isActive = false, isPlaying = false, contextQueue
 }: PremiumMusicCardProps) {
+  const title = song?.title || song?.name || 'Unknown Track';
+  const artist = song?.artist || 'Unknown Artist';
+  const cover = song?.coverUrl || song?.image || '';
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 15 }}
+      initial={{ opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
       className={cn(
-        "w-48 p-3 rounded-[20px] bg-[#0f0f0f] border shrink-0 group select-none cursor-pointer overflow-hidden transition-all duration-200 ease-out hover:scale-[1.05]",
-        isActive 
-          ? "border-[#00F0FF] shadow-[0_0_25px_rgba(0,240,255,0.3)] bg-[#141414]" 
-          : "border-white/5 hover:border-white/20 hover:bg-[#161616] hover:-translate-y-1"
+        "w-36 sm:w-44 md:w-48 p-2.5 sm:p-3 rounded-[20px] border shrink-0 group select-none cursor-pointer overflow-hidden transition-all duration-200 ease-out active:scale-[0.97] hover:-translate-y-1",
+        isActive
+          ? "bg-gradient-to-b from-[#241335]/90 to-[#110d18]/95 border-[#EC4899]/60 shadow-[0_10px_35px_rgba(236,72,153,0.22)]"
+          : "bg-[#121116]/90 border-white/[0.06] hover:border-[#8B5CF6]/40 hover:bg-[#181620]"
       )}
       onClick={() => onClick(song, contextQueue)}
     >
-      {/* Cover Artwork Container */}
-      <div className="relative aspect-square w-full rounded-[16px] overflow-hidden mb-3 bg-[#1a1a1a]">
-        <Image 
-          src={song.image || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=200'}
-          alt={song.name || 'Artwork'}
-          fill
-          sizes="(max-width: 768px) 150px, 192px"
-          quality={100}
-          loading="lazy"
+      {/* Cover Artwork Container — locked 1:1 aspect ratio */}
+      <div className="relative aspect-square w-full rounded-[14px] overflow-hidden mb-2.5 bg-[#1b1724]">
+        <SafeCoverImage
+          src={cover}
+          alt={title}
           className={cn(
-            "object-cover transition-transform duration-500 ease-out group-hover:scale-110",
-            isActive && isPlaying ? "scale-105" : ""
-          )} 
+            "transition-transform duration-500 ease-out group-hover:scale-105",
+            isActive && isPlaying ? "scale-[1.03]" : ""
+          )}
         />
-        
+
+        {/* Subtle bottom scrim for depth */}
+        <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/60 to-transparent pointer-events-none" />
+
         {/* Heart Icon Overlay */}
-        <button 
+        <button
           onClick={(e) => { e.stopPropagation(); onFav(song, e); }}
-          className="absolute top-2 right-2 z-20 p-2.5 rounded-full bg-black/60 backdrop-blur-sm text-white/70 hover:text-[#EC4899] active:scale-90 transition-all min-w-[36px] min-h-[36px] flex items-center justify-center"
+          className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/55 backdrop-blur-md text-white/80 hover:text-[#EC4899] active:scale-90 transition-all w-8 h-8 flex items-center justify-center border border-white/10"
           aria-label="Favorite song"
         >
-          <Heart className={cn("w-4 h-4", isFav ? "fill-[#EC4899] text-[#EC4899]" : "text-white")} />
+          <Heart className={cn("w-3.5 h-3.5", isFav ? "fill-[#EC4899] text-[#EC4899]" : "text-white")} />
         </button>
-        
-        {/* Large Circular Centered Play Button (Visible on hover and on touch when active) */}
+
+        {/* Circular Play / Pause Button */}
         <div className={cn(
-          "absolute inset-0 bg-black/40 transition-opacity duration-200 flex items-center justify-center",
+          "absolute inset-0 bg-black/30 transition-opacity duration-200 flex items-center justify-center",
           isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}>
-          <div className="w-12 h-12 rounded-full bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white flex items-center justify-center shadow-[0_0_25px_rgba(236,72,153,0.6)] transform scale-90 group-hover:scale-100 transition-transform duration-200">
+          <div className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center shadow-[0_8px_25px_rgba(0,0,0,0.45)] transform scale-90 group-hover:scale-100 transition-transform duration-200">
             {isActive && isPlaying ? (
-              <Pause className="w-6 h-6 fill-current" />
+              <Pause className="w-5 h-5 fill-current" />
             ) : (
-              <Play className="w-6 h-6 fill-current ml-0.5" />
+              <Play className="w-5 h-5 fill-current ml-0.5" />
             )}
           </div>
         </div>
 
-        {/* Live Animated Equalizer Bars Badge */}
+        {/* Live Animated Equalizer Badge */}
         {isActive && (
-          <div className="absolute bottom-2 left-2 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-[#00F0FF]/40 text-[#00F0FF] text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,240,255,0.4)]">
+          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md border border-[#EC4899]/40 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5">
             {isPlaying ? (
-              <div className="flex items-end gap-0.5 h-3">
-                <span className="w-0.5 bg-[#00F0FF] animate-[bounce_0.8s_infinite_100ms] h-full" />
-                <span className="w-0.5 bg-[#00F0FF] animate-[bounce_0.8s_infinite_300ms] h-2/3" />
+              <div className="flex items-end gap-0.5 h-2.5">
+                <span className="w-0.5 bg-[#EC4899] animate-[bounce_0.8s_infinite_100ms] h-full" />
+                <span className="w-0.5 bg-[#A855F7] animate-[bounce_0.8s_infinite_300ms] h-2/3" />
                 <span className="w-0.5 bg-[#00F0FF] animate-[bounce_0.8s_infinite_200ms] h-4/5" />
               </div>
             ) : (
               <span className="w-1.5 h-1.5 rounded-full bg-white/50" />
             )}
-            {isPlaying ? "Playing" : "Paused"}
+            <span>{isPlaying ? 'Playing' : 'Paused'}</span>
           </div>
         )}
       </div>
 
       {/* Track info details */}
-      <div className="px-1 min-w-0">
-        <div className="flex items-start justify-between gap-2">
-          <h4 className="text-sm font-black text-white truncate flex-1 leading-snug tracking-tight" title={song.name}>
-            {song.name}
+      <div className="px-0.5 min-w-0">
+        <div className="flex items-start justify-between gap-1.5">
+          <h4 className="text-xs sm:text-sm font-bold text-white truncate flex-1 leading-snug tracking-tight" title={title}>
+            {title}
           </h4>
-          <button 
+          <button
             onClick={(e) => { e.stopPropagation(); onDl(song, e); }}
-            className="p-1 rounded text-white/30 hover:text-[#00F0FF] transition-colors shrink-0"
-            aria-label="Queue / Add"
+            className="p-0.5 rounded text-white/30 hover:text-white active:scale-90 transition-colors shrink-0"
+            aria-label="Add to queue"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
           </button>
         </div>
-        
-        <p className="text-xs text-white/40 truncate mt-1 font-medium">
-          {song.artist}
+
+        <p className="text-[10px] sm:text-xs text-white/45 truncate mt-0.5 font-medium">
+          {artist}
         </p>
       </div>
     </motion.div>

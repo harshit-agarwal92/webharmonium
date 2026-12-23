@@ -39,17 +39,20 @@ export async function searchSaavn(query: string, limit: number = 50, page: numbe
         bestAudioUrl = item.url;
       }
 
-      // Extract image URL safely (supporting quality 500x500, link/url properties)
+      // Extract image URL safely (supporting quality 500x500, link/url properties, HTTPS upgrade)
       const imageArr = item.image;
-      let bestImageUrl = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png';
+      let bestImageUrl = '';
       if (Array.isArray(imageArr) && imageArr.length > 0) {
         const bestImgObj = imageArr.find((i: any) => i.quality === '500x500') 
           || imageArr.find((i: any) => i.quality === '150x150')
           || imageArr[imageArr.length - 1] 
           || imageArr[0];
-        bestImageUrl = bestImgObj?.link || bestImgObj?.url || (typeof bestImgObj === 'string' ? bestImgObj : bestImageUrl);
+        bestImageUrl = bestImgObj?.link || bestImgObj?.url || (typeof bestImgObj === 'string' ? bestImgObj : '');
       } else if (typeof imageArr === 'string') {
         bestImageUrl = imageArr;
+      }
+      if (bestImageUrl.startsWith('http://')) {
+        bestImageUrl = bestImageUrl.replace('http://', 'https://');
       }
 
       // Extract artist name dynamically

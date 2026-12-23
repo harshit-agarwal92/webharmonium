@@ -1,7 +1,7 @@
 {
-  "name": "Masti Music",
-  "short_name": "Masti Music",
-  "description": "Nonstop Masti & Music - Immersive web harmonium and music streaming application",
+  "name": "Sargam",
+  "short_name": "Sargam",
+  "description": "Sargam - Modern music streaming platform and virtual web harmonium",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

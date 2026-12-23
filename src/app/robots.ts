@@ -7,6 +7,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: ['/api/'],
     },
-    sitemap: `${process.env.NEXT_PUBLIC_APP_URL || 'https://masti.app'}/sitemap.xml`,
+    sitemap: `${process.env.NEXT_PUBLIC_APP_URL || 'https://sargam.app'}/sitemap.xml`,
   };
 }

@@ -18,7 +18,7 @@ export async function searchDeezer(query: string) {
       title: item.title,
       artist: item.artist?.name || 'Deezer Artist',
       album: item.album?.title || 'Single',
-      image: item.album?.cover_xl || item.album?.cover_medium || item.album?.cover || 'https://e-cdns-images.dzcdn.net/images/cover//500x500.jpg',
+      image: (item.album?.cover_xl || item.album?.cover_medium || item.album?.cover || '').replace(/^http:\/\//i, 'https://'),
       preview: item.preview,
       source: 'deezer'
     })).filter(Boolean);

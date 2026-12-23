@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useAudio } from '@/context/AudioContext';
 import { useState, useEffect } from 'react';
-import Image from 'next/image';
+import { SafeCoverImage, sanitizeCoverUrl, DEFAULT_COVER_DATA_URI } from '@/components/SafeCoverImage';
 
 interface MiniPlayerProps {
   currentTrack: any;
@@ -22,10 +22,10 @@ export function MiniPlayer({
   volume, onVolumeChange, isMuted, onToggleMute 
 }: MiniPlayerProps) {
   const { 
-    isPlayerExpanded, setIsPlayerExpanded, getBgAudio,
+    isPlayerExpanded, setIsPlayerExpanded, getBgAudio, setAudioParam,
     isShuffle, toggleShuffle, repeatMode, cycleRepeatMode,
     isLiked, toggleLikedSong, queue, playSong,
-    sleepTimer, setSleepTimer
+    sleepTimer, setSleepTimer, playbackError, clearPlaybackError
   } = useAudio();
 
   const [localTime, setLocalTime] = useState(0);
@@ -78,30 +78,45 @@ export function MiniPlayer({
             exit={{ y: 100, opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
             onClick={() => setIsPlayerExpanded(true)}
-            className="fixed bottom-[84px] md:bottom-4 left-4 right-4 md:left-[10%] md:right-[10%] h-[70px] glass rounded-2xl z-[90] flex items-center px-4 border border-white/20 shadow-2xl overflow-hidden cursor-pointer active:scale-[0.98] transition-transform"
+            className="fixed bottom-[76px] lg:bottom-4 left-2.5 right-2.5 sm:left-4 sm:right-4 lg:left-[284px] lg:right-6 h-[66px] sm:h-[72px] bg-[#120e1b]/90 backdrop-blur-2xl rounded-2xl z-[85] flex items-center px-3 sm:px-5 border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden cursor-pointer active:scale-[0.99] transition-transform"
           >
             {/* Progress Bar overlay */}
-            <div className="absolute top-0 left-0 w-full h-[2px] bg-white/5 overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-[2px] bg-white/10 overflow-hidden">
               <motion.div
-                className="h-full bg-masti-pink shadow-[0_0_10px_rgba(255,0,127,0.8)]"
+                className="h-full bg-gradient-to-r from-[#EC4899] via-[#A855F7] to-[#00F0FF]"
                 style={{ width: `${progress * 100}%` }}
               />
             </div>
 
-            <div className="flex items-center gap-3 flex-1 min-w-0 pr-4">
+            <div className="flex items-center gap-3 flex-1 min-w-0 pr-3">
               {currentTrack && (
                 <>
-                  <motion.div layoutId="player-artwork" className="w-12 h-12 rounded-lg overflow-hidden shadow-lg shrink-0 relative">
-                    <Image
-                      src={currentTrack.image || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=200'}
-                      alt={currentTrack.name || 'Cover'}
-                      fill
-                      className="object-cover"
+                  <motion.div layoutId="player-artwork" className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shadow-lg shrink-0 relative bg-[#1c1626] border border-white/10">
+                    <SafeCoverImage
+                      src={currentTrack.coverUrl || currentTrack.image}
+                      alt={currentTrack.title || currentTrack.name || 'Cover'}
+                      loading="eager"
                     />
                   </motion.div>
                   <div className="flex flex-col min-w-0">
-                    <motion.h4 layoutId="player-title" className="text-sm font-bold truncate tracking-tight text-white">{currentTrack.name}</motion.h4>
-                    <motion.p layoutId="player-artist" className="text-[10px] text-white/50 truncate font-medium mt-0.5">{currentTrack.artist || 'Masti Music'}</motion.p>
+                    <motion.h4 layoutId="player-title" className="text-xs sm:text-sm font-bold truncate tracking-tight text-white">
+                      {currentTrack.title || currentTrack.name || 'Unknown Track'}
+                    </motion.h4>
+                    <motion.p layoutId="player-artist" className="text-[10px] sm:text-[11px] text-white/55 truncate font-medium mt-0.5 flex items-center gap-1.5">
+                      {playbackError ? (
+                        <span className="text-red-300 truncate">{playbackError}</span>
+                      ) : (
+                        <>
+                          <span className="truncate">{currentTrack.artist || 'Sargam'}</span>
+                          <span className={cn(
+                            "text-[8px] font-black uppercase px-1.5 py-0.5 rounded shrink-0",
+                            currentTrack.source === 'youtube' ? "bg-red-500/20 text-red-300" : "bg-emerald-500/15 text-emerald-300"
+                          )}>
+                            {currentTrack.source === 'youtube' ? 'YT' : 'HD'}
+                          </span>
+                        </>
+                      )}
+                    </motion.p>
                   </div>
                 </>
               )}
@@ -140,13 +155,13 @@ export function MiniPlayer({
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className="fixed inset-0 z-[100] bg-black flex flex-col"
+            className="fixed inset-0 z-[110] bg-black flex flex-col"
           >
             {/* Blurred Background from Artwork */}
             <div className="absolute inset-0 z-0 overflow-hidden">
               <div 
                 className="absolute inset-0 bg-cover bg-center opacity-20 blur-[20px] scale-110"
-                style={{ backgroundImage: `url(${currentTrack?.image || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=200'})` }}
+                style={{ backgroundImage: `url("${sanitizeCoverUrl(currentTrack?.coverUrl || currentTrack?.image) || DEFAULT_COVER_DATA_URI}")` }}
               />
               <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/60 to-black" />
             </div>
@@ -205,20 +220,19 @@ export function MiniPlayer({
                 <>
                   {/* Artwork */}
                   <motion.div layoutId="player-artwork" className="w-full aspect-square rounded-[32px] overflow-hidden shadow-[0_0_80px_rgba(255,0,127,0.2)] mb-8 relative group">
-                    <Image
-                      src={currentTrack?.image || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=200'}
-                      alt={currentTrack?.name || 'Artwork'}
-                      fill
-                      sizes="(max-width: 768px) 100vw, 400px"
-                      className="object-cover transition-transform duration-700 group-hover:scale-105"
+                    <SafeCoverImage
+                      src={currentTrack?.coverUrl || currentTrack?.image}
+                      alt={currentTrack?.title || currentTrack?.name || 'Artwork'}
+                      loading="eager"
+                      className="transition-transform duration-700 group-hover:scale-105"
                     />
                   </motion.div>
 
                   {/* Title & Actions Row */}
                   <div className="w-full flex items-center justify-between mb-6">
                     <div className="flex flex-col min-w-0 pr-4">
-                      <motion.h2 layoutId="player-title" className="text-2xl md:text-3xl font-black text-white truncate tracking-tight">{currentTrack?.name}</motion.h2>
-                      <motion.p layoutId="player-artist" className="text-base text-white/50 truncate font-medium mt-1">{currentTrack?.artist || 'Masti Music'}</motion.p>
+                      <motion.h2 layoutId="player-title" className="text-2xl md:text-3xl font-black text-white truncate tracking-tight">{currentTrack?.title || currentTrack?.name}</motion.h2>
+                      <motion.p layoutId="player-artist" className="text-base text-white/50 truncate font-medium mt-1">{currentTrack?.artist || 'Sargam'}</motion.p>
                     </div>
                     <button 
                       onClick={() => toggleLikedSong(currentTrack)} 
@@ -228,6 +242,22 @@ export function MiniPlayer({
                     </button>
                   </div>
 
+                  {/* Playback Error Banner (with one-click Skip Track) */}
+                  {playbackError && (
+                    <div className="w-full mb-4 p-3 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-between gap-3">
+                      <p className="text-[11px] font-semibold text-red-200 leading-snug">{playbackError}</p>
+                      <button
+                        onClick={() => {
+                          clearPlaybackError();
+                          onNext();
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer transition-colors"
+                      >
+                        Skip Track
+                      </button>
+                    </div>
+                  )}
+
                   {/* Sleep Timer Indicator */}
                   {sleepTimer !== null && (
                     <div className="mb-4 text-xs font-bold text-[#8B5CF6] bg-[#8B5CF6]/10 px-3 py-1 rounded-full flex items-center gap-1.5">
@@ -235,19 +265,33 @@ export function MiniPlayer({
                     </div>
                   )}
 
-                  {/* Seekbar */}
-                  <div className="w-full mb-6">
-                    <div className="group cursor-pointer mb-2">
-                      <div className="h-1.5 bg-white/10 rounded-full overflow-hidden relative">
-                        <div 
-                          className="absolute top-0 left-0 h-full bg-white transition-all duration-100 ease-linear shadow-[0_0_10px_white]"
-                          style={{ width: `${progress * 100}%` }}
+                  {/* Interactive Seekbar (synced to both HTML5 <audio> and YouTube IFrame) */}
+                  <div className="w-full mb-5">
+                    <div className="relative h-5 flex items-center">
+                      <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#EC4899] via-[#A855F7] to-[#00F0FF] transition-all duration-100 ease-linear"
+                          style={{ width: `${Math.min(100, Math.max(0, progress * 100))}%` }}
                         />
                       </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={localDuration > 0.2 ? localDuration : (currentTrack?.duration || 1)}
+                        step={0.5}
+                        value={Math.min(localTime, localDuration > 0.2 ? localDuration : (currentTrack?.duration || 1))}
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          setLocalTime(next);
+                          setAudioParam('seek', next);
+                        }}
+                        aria-label="Seek track"
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-bold text-white/40 tracking-widest">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-white/40 tracking-widest mt-1">
                       <span>{formatTime(localTime)}</span>
-                      <span>{formatTime(localDuration)}</span>
+                      <span>{formatTime(localDuration > 0.2 ? localDuration : (currentTrack?.duration || 0))}</span>
                     </div>
                   </div>
 
@@ -284,6 +328,26 @@ export function MiniPlayer({
                       )}
                     </button>
                   </div>
+
+                  {/* Volume Control (synced to both HTML5 <audio> and YouTube IFrame) */}
+                  <div className="w-full flex items-center gap-3 mt-6 pt-4 border-t border-white/10">
+                    <button onClick={onToggleMute} className="text-white/60 hover:text-white transition-colors shrink-0">
+                      {isMuted || volume === 0 ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={isMuted ? 0 : volume}
+                      onChange={(e) => onVolumeChange(Number(e.target.value))}
+                      aria-label="Volume"
+                      className="flex-1 h-1 accent-[#EC4899] bg-white/15 rounded-full cursor-pointer"
+                    />
+                    <span className="text-[10px] font-mono text-white/40 w-8 text-right shrink-0">
+                      {Math.round((isMuted ? 0 : volume) * 100)}%
+                    </span>
+                  </div>
                 </>
               ) : (
                 /* Lyrics Panel */
@@ -293,15 +357,8 @@ export function MiniPlayer({
                   <p className="text-xs text-white/50 mb-6 font-medium">{currentTrack?.artist}</p>
                   
                   <div className="space-y-4 text-sm text-white/70 font-medium leading-relaxed max-w-xs">
-                    <p>♫ (Verse 1) ♫</p>
-                    <p>Subah ki fizayein tera naam lein...</p>
-                    <p>Dil ke taar gunjayein tera shor ho...</p>
-                    <br />
-                    <p>♫ (Chorus) ♫</p>
-                    <p>Masti ke is safar mein hum tum saath chalein...</p>
-                    <p>Sangeet ki is dhun mein khoye rahein...</p>
-                    <br />
-                    <span className="text-xs text-white/30 italic block mt-6">Lyrics sourced dynamically for Masti Music v2.0</span>
+                    <p>Synced lyrics are not yet available for this track.</p>
+                    <span className="text-xs text-white/30 italic block mt-6">Sargam Live Lyrics</span>
                   </div>
                 </div>
               )}
@@ -343,7 +400,7 @@ export function MiniPlayer({
                           )}
                         >
                           <div className="w-10 h-10 rounded-lg overflow-hidden relative shrink-0">
-                            <Image src={song.image || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=200'} alt={song.name} fill className="object-cover" />
+                            <SafeCoverImage src={song.coverUrl || song.image} alt={song.title || song.name || 'Track'} />
                           </div>
                           <div className="flex flex-col min-w-0 flex-1">
                             <span className={cn("text-xs font-bold truncate", isActiveTrack ? "text-[#8B5CF6]" : "text-white")}>{song.name}</span>

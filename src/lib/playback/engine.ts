@@ -5,6 +5,11 @@ export class PlaybackEngine {
   private providers: PlaybackProvider[];
   private currentProvider: PlaybackProvider | null = null;
   private activeTrack: Track | null = null;
+  private playRequestId = 0;
+  private onStateChangeCallback: ((playing: boolean) => void) | null = null;
+  private onEndedCallback: (() => void) | null = null;
+
+  private onErrorCallback: ((message: string) => void) | null = null;
 
   constructor(audioElement: HTMLAudioElement, providers: PlaybackProvider[]) {
     this.audioElement = audioElement;
@@ -18,10 +23,15 @@ export class PlaybackEngine {
   async play(
     track: Track,
     onStateChange?: (playing: boolean) => void,
-    onEnded?: () => void
+    onEnded?: () => void,
+    onError?: (message: string) => void
   ): Promise<boolean> {
-    this.stop(); // Stops current provider and clears handlers
+    this.stopCurrentOnly(); // Stop previous provider without resetting requested track
+    const requestId = ++this.playRequestId;
     this.activeTrack = track;
+    this.onStateChangeCallback = onStateChange || null;
+    this.onEndedCallback = onEnded || null;
+    this.onErrorCallback = onError || null;
 
     console.log(`[PlaybackEngine] Initiating playback for: "${track.name}" by "${track.artist}"`);
 
@@ -30,61 +40,142 @@ export class PlaybackEngine {
     this.audioElement.onpause = null;
     this.audioElement.onended = null;
 
-    // Try providers in sequence: Saavn -> Deezer -> YouTube
-    for (const provider of this.providers) {
+    // Route strictly by track source to prevent double playback and unnecessary fallbacks:
+    // - If source === 'youtube' (or track has videoId with no direct audio URL): use YouTube provider first
+    // - Otherwise (JioSaavn primary): use HTML5 <audio> providers first, then YouTube as fallback
+    const src = (track.source || '').toLowerCase();
+    const isExplicitYouTube = src === 'youtube' || (Boolean(track.videoId) && !track.url);
+    // If explicit YouTube track failed, do NOT loop into other unrelated providers
+    const orderedProviders = isExplicitYouTube
+      ? this.providers.filter((p) => p.name === 'youtube')
+      : [
+          ...this.providers.filter((p) => p.name === 'saavn'),
+          ...this.providers.filter((p) => p.name !== 'saavn' && p.name !== 'youtube'),
+          ...this.providers.filter((p) => p.name === 'youtube'),
+        ];
+
+    for (const provider of orderedProviders) {
       try {
+        // Guarantee the OTHER media source is fully stopped before starting this one
+        if (provider.name === 'youtube') {
+          this.audioElement.pause();
+          this.audioElement.onplay = null;
+          this.audioElement.onpause = null;
+          this.audioElement.onended = null;
+        } else {
+          for (const other of this.providers) {
+            if (other.name === 'youtube') {
+              try { other.stop(); } catch {}
+            }
+          }
+        }
         console.log(`[PlaybackEngine] Trying provider: "${provider.name}"`);
 
-        // Wrap state handlers to ensure callbacks only apply to the current active provider
         const wrappedStateChange = (playing: boolean) => {
-          if (this.currentProvider === provider) {
-            onStateChange?.(playing);
+          if (requestId === this.playRequestId && this.currentProvider === provider) {
+            this.onStateChangeCallback?.(playing);
           }
         };
 
         const wrappedEnded = () => {
-          if (this.currentProvider === provider) {
+          if (requestId === this.playRequestId && this.currentProvider === provider) {
             console.log(`[PlaybackEngine] Track ended under provider: "${provider.name}"`);
-            onStateChange?.(false);
-            onEnded?.();
+            this.onStateChangeCallback?.(false);
+            this.onEndedCallback?.();
           }
         };
 
-        const success = await provider.play(track, wrappedStateChange, wrappedEnded);
-        
+        const wrappedError = (message: string) => {
+          if (requestId === this.playRequestId) {
+            this.onStateChangeCallback?.(false);
+            this.onErrorCallback?.(message);
+          }
+        };
+
+        this.currentProvider = provider;
+        const success = await provider.play(track, wrappedStateChange, wrappedEnded, wrappedError);
+
+        if (requestId !== this.playRequestId) return false;
+
         if (success) {
-          this.currentProvider = provider;
           console.log(`[PlaybackEngine] Success: Playback started successfully using provider: "${provider.name}"`);
           return true;
         } else {
-          console.warn(`[PlaybackEngine] Failed: Provider "${provider.name}" returned false (could not play track).`);
+          console.warn(`[PlaybackEngine] Failed: Provider "${provider.name}" returned false.`);
+          try {
+            provider.stop();
+          } catch {}
+          if (this.currentProvider === provider) this.currentProvider = null;
         }
       } catch (err: any) {
-        console.error(`[PlaybackEngine] Failed: Provider "${provider.name}" threw an exception:`, err.message || err);
+        if (requestId !== this.playRequestId) return false;
+        try {
+          provider.stop();
+        } catch {}
+        if (this.currentProvider === provider) this.currentProvider = null;
+        console.error(`[PlaybackEngine] Failed: Provider "${provider.name}" threw an exception:`, err?.message || err);
       }
     }
 
-    console.error(`[PlaybackEngine] Critical: All playback providers exhausted. Playback failed for "${track.name}"`);
-    this.activeTrack = null;
-    onStateChange?.(false);
+    if (requestId !== this.playRequestId) return false;
+    console.error(`[PlaybackEngine] All playback providers exhausted for "${track.name}"`);
+    this.onStateChangeCallback?.(false);
+    this.onErrorCallback?.(`Could not play "${track.name}". Try skipping to the next track.`);
     return false;
   }
 
-  stop() {
+  pause() {
+    console.log(`[PlaybackEngine] Pausing playback on provider: ${this.currentProvider?.name}`);
     if (this.currentProvider) {
-      console.log(`[PlaybackEngine] Stopping active provider: "${this.currentProvider.name}"`);
-      this.currentProvider.stop();
+      this.currentProvider.pause();
     } else {
       this.audioElement.pause();
     }
-    
-    // Clear callbacks
+    this.onStateChangeCallback?.(false);
+  }
+
+  async resume(): Promise<boolean> {
+    console.log(`[PlaybackEngine] Resuming playback on provider: ${this.currentProvider?.name}`);
+    if (this.currentProvider) {
+      const ok = await this.currentProvider.resume();
+      if (ok) {
+        this.onStateChangeCallback?.(true);
+        return true;
+      }
+    }
+
+    // If provider resume wasn't possible, re-play the active track
+    if (this.activeTrack) {
+      return this.play(this.activeTrack, this.onStateChangeCallback || undefined, this.onEndedCallback || undefined);
+    }
+
+    return false;
+  }
+
+  private stopCurrentOnly() {
+    const provider = this.currentProvider;
+    this.currentProvider = null;
+    if (provider) {
+      try { provider.stop(); } catch {}
+    }
+    // Always stop ALL providers and HTML5 audio so two songs can never play simultaneously
+    for (const p of this.providers) {
+      if (p !== provider) {
+        try { p.stop(); } catch {}
+      }
+    }
+    try { this.audioElement.pause(); } catch {}
     this.audioElement.onplay = null;
     this.audioElement.onpause = null;
     this.audioElement.onended = null;
+  }
 
+  stop() {
+    this.playRequestId += 1;
+    this.stopCurrentOnly();
     this.currentProvider = null;
     this.activeTrack = null;
+    this.onStateChangeCallback?.(false);
   }
 
   setVolume(volume: number) {

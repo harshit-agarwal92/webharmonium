@@ -3,10 +3,10 @@
 import { useAuth } from '@/context/AuthContext';
 import AdminDashboard from '@/components/AdminDashboard';
 import Link from 'next/link';
-import { ArrowLeft, Loader2, Lock } from 'lucide-react';
+import { ArrowLeft, Loader2, Lock, ShieldAlert } from 'lucide-react';
 
 export default function AdminPage() {
-  const { user, loading } = useAuth();
+  const { user, isAdmin, loading } = useAuth();
 
   if (loading) {
     return (
@@ -20,13 +20,44 @@ export default function AdminPage() {
   if (!user) {
     return (
       <div className="min-h-screen bg-black text-white p-6 md:p-10 flex flex-col items-center justify-center space-y-4 text-center">
-        <div className="p-4 bg-white/5 rounded-2xl border border-white/10">
-          <Lock className="w-10 h-10 text-pink-500 mx-auto mb-2" />
-          <h2 className="text-xl font-bold uppercase tracking-wider">Authentication Required</h2>
-          <p className="text-xs text-white/50 mt-1 max-w-sm">Please log in to your account with admin privileges to view the Control Center.</p>
+        <div className="p-8 bg-white/5 rounded-3xl border border-white/10 max-w-md w-full">
+          <div className="w-14 h-14 bg-pink-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-pink-500/20">
+            <Lock className="w-7 h-7 text-pink-500" />
+          </div>
+          <h2 className="text-xl font-black uppercase tracking-wider text-white">Authentication Required</h2>
+          <p className="text-xs text-white/50 mt-2 leading-relaxed">
+            Please log in with an administrator account to access the Control Center.
+          </p>
           <div className="mt-6 flex items-center justify-center gap-4">
-            <Link href="/music" className="px-5 py-2.5 bg-gradient-to-r from-pink-500 to-purple-600 rounded-xl text-xs font-black uppercase tracking-wider text-white hover:opacity-90 transition-all">
-              Go to App & Log In
+            <Link 
+              href="/music" 
+              className="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 rounded-2xl text-xs font-black uppercase tracking-wider text-white hover:opacity-90 transition-all shadow-[0_0_20px_rgba(236,72,153,0.3)]"
+            >
+              Go to Music & Sign In
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin && user.email !== 'aggarwalharshit345@gmail.com') {
+    return (
+      <div className="min-h-screen bg-black text-white p-6 md:p-10 flex flex-col items-center justify-center space-y-4 text-center">
+        <div className="p-8 bg-white/5 rounded-3xl border border-white/10 max-w-md w-full">
+          <div className="w-14 h-14 bg-red-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-red-500/20">
+            <ShieldAlert className="w-7 h-7 text-red-500 animate-pulse" />
+          </div>
+          <h2 className="text-xl font-black uppercase tracking-wider text-white">Access Denied</h2>
+          <p className="text-xs text-white/50 mt-2 leading-relaxed">
+            Your account ({user.email}) does not possess administrative clearance.
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-4">
+            <Link 
+              href="/music" 
+              className="px-6 py-3 bg-white/10 hover:bg-white/20 rounded-2xl text-xs font-black uppercase tracking-wider text-white transition-all border border-white/10"
+            >
+              Return to Music
             </Link>
           </div>
         </div>
@@ -35,11 +66,11 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white p-6 md:p-10">
-      <div className="max-w-7xl mx-auto mb-8">
+    <div className="min-h-screen bg-black text-white p-6 md:p-10 selection:bg-pink-500/30">
+      <div className="max-w-7xl mx-auto mb-6">
         <Link href="/music" className="inline-flex items-center gap-2 text-white/40 hover:text-white transition-colors group">
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          <span className="font-bold uppercase tracking-widest text-[9px]">Back to App</span>
+          <span className="font-bold uppercase tracking-widest text-[10px]">Back to Sargam</span>
         </Link>
       </div>
       <AdminDashboard currentUserEmail={user.email || ''} />

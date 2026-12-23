@@ -249,10 +249,11 @@ export function useAudioEngine() {
   }, [sustain, octaveOffset, currentPreset]);
 
   // BACKGROUND TRACKS
-  const playBackgroundTrack = useCallback(async (trackOrUrl: any, songName?: string, artist?: string, onStateChange?: (playing: boolean) => void, onEnded?: () => void) => {
+  const playBackgroundTrack = useCallback(async (trackOrUrl: any, songName?: string, artist?: string, onStateChange?: (playing: boolean) => void, onEnded?: () => void, onError?: (message: string) => void) => {
     let trackObj: any = {};
     let stateHandler = onStateChange;
     let endHandler = onEnded;
+    let errHandler = onError;
 
     if (typeof trackOrUrl === 'object' && trackOrUrl !== null) {
       trackObj = { ...trackOrUrl };
@@ -260,6 +261,7 @@ export function useAudioEngine() {
       if (typeof songName === 'function') {
         stateHandler = songName as any;
         endHandler = artist as any;
+        errHandler = onStateChange as any;
       }
     } else {
       trackObj = {
@@ -278,11 +280,25 @@ export function useAudioEngine() {
       }
 
       if (playbackEngineRef.current) {
-        await playbackEngineRef.current.play(trackObj, stateHandler, endHandler);
+        await playbackEngineRef.current.play(trackObj, stateHandler, endHandler, errHandler);
       }
     } catch (e) {
       console.warn("Could not start background track:", e);
+      errHandler?.('Could not start audio playback.');
     }
+  }, []);
+
+  const pauseBackgroundTrack = useCallback(() => {
+    if (playbackEngineRef.current) {
+      playbackEngineRef.current.pause();
+    }
+  }, []);
+
+  const resumeBackgroundTrack = useCallback(async () => {
+    if (playbackEngineRef.current) {
+      return playbackEngineRef.current.resume();
+    }
+    return false;
   }, []);
 
   const stopBackgroundTrack = useCallback(() => {
@@ -360,6 +376,8 @@ export function useAudioEngine() {
     stopBeat,
     stopAll,
     playBackgroundTrack,
+    pauseBackgroundTrack,
+    resumeBackgroundTrack,
     stopBackgroundTrack,
     getBgAudio
   }), [
@@ -376,6 +394,8 @@ export function useAudioEngine() {
     stopBeat,
     stopAll,
     playBackgroundTrack,
+    pauseBackgroundTrack,
+    resumeBackgroundTrack,
     stopBackgroundTrack,
     getBgAudio
   ]);

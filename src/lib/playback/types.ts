@@ -3,7 +3,10 @@ export interface Track {
   name: string;
   artist: string;
   url?: string;
+  image?: string;
   source?: string;
+  videoId?: string;
+  duration?: number;
   spotifyUri?: string;
 }
 
@@ -13,8 +16,11 @@ export interface PlaybackProvider {
   play(
     track: Track,
     onStateChange: (playing: boolean) => void,
-    onEnded: () => void
+    onEnded: () => void,
+    onError?: (message: string) => void
   ): Promise<boolean>;
+  pause(): void;
+  resume(): Promise<boolean>;
   stop(): void;
   setVolume(volume: number): void;
   seek(time: number): void;

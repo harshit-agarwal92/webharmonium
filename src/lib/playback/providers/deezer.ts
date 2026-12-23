@@ -105,14 +105,39 @@ export class DeezerPlaybackProvider implements PlaybackProvider {
     });
   }
 
+  pause() {
+    if (this.audioElement) {
+      this.audioElement.pause();
+      this.onStateChangeCallback?.(false);
+    }
+  }
+
+  async resume(): Promise<boolean> {
+    if (this.audioElement && this.audioElement.src) {
+      try {
+        await this.audioElement.play();
+        this.onStateChangeCallback?.(true);
+        return true;
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') {
+          console.warn('[DeezerPlaybackProvider] resume error:', e);
+        }
+        return false;
+      }
+    }
+    return false;
+  }
+
   stop() {
     if (this.audioElement) {
       this.audioElement.pause();
+      this.audioElement.currentTime = 0;
       this.audioElement.onplay = null;
       this.audioElement.onpause = null;
       this.audioElement.onended = null;
       this.audioElement.onerror = null;
     }
+    this.onStateChangeCallback?.(false);
   }
 
   setVolume(volume: number) {

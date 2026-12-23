@@ -73,7 +73,7 @@ export function InstallPromptModal() {
               </div>
               
               <div>
-                <h3 className="text-xl font-black text-white tracking-tight">Install Masti Music</h3>
+                <h3 className="text-xl font-black text-white tracking-tight">Install Sargam</h3>
                 <p className="text-sm text-white/60 mt-2 leading-relaxed">
                   Get the full cinematic experience. Enjoy smoother music playback, background audio, and one-tap access on your home screen.
                 </p>

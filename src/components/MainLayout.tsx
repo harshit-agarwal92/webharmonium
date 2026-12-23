@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAudio } from '@/context/AudioContext';
 import { MiniPlayer } from '@/components/MiniPlayer';
 import { BottomNav } from '@/components/BottomNav';
 import { usePathname } from 'next/navigation';
-import { Menu, Piano as PianoIcon, Volume2, VolumeX, Settings2 } from 'lucide-react';
+import { Piano as PianoIcon, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import dynamic from 'next/dynamic';
 
@@ -18,15 +18,13 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const { 
     currentTrack, 
     isBGActive, 
-    setIsBGActive, 
-    stopBackgroundTrack, 
-    playBackgroundTrack, 
+    togglePlay,
     isMuted,
     setIsMuted,
     volume,
     setAudioParam,
     recentlyPlayed,
-    setCurrentTrack,
+    playSong,
     playNext,
     playPrevious,
     queue,
@@ -57,8 +55,8 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       const registerSW = () => {
         navigator.serviceWorker.register('/sw.js')
-          .then(reg => console.log('Masti PWA Service Worker registered:', reg.scope))
-          .catch(err => console.error('Masti PWA Service Worker registration failed:', err));
+          .then(reg => console.log('Sargam PWA Service Worker registered:', reg.scope))
+          .catch(err => console.error('Sargam PWA Service Worker registration failed:', err));
       };
       
       if (document.readyState === 'complete') {
@@ -71,27 +69,19 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleSelectSong = useCallback((song: any, context?: any[]) => {
-    setCurrentTrack(song);
-    if (context) {
-        setQueue(context);
-    } else {
-        if (trending.find(t => t.id === song.id)) setQueue(trending);
-        else if (recentlyPlayed.find(t => t.id === song.id)) setQueue(recentlyPlayed);
-    }
+    const songQueue = context && context.length > 0
+      ? context
+      : (trending.some(track => track.id === song.id) ? trending
+        : recentlyPlayed.some(track => track.id === song.id) ? recentlyPlayed
+          : [song]);
     console.log("Song Object:", song);
-    playBackgroundTrack(song.url, song.name, song.artist, setIsBGActive);
+    playSong(song, songQueue);
     setDrawerOpen(false);
-  }, [trending, recentlyPlayed, setCurrentTrack, setQueue, playBackgroundTrack, setIsBGActive]);
+  }, [trending, recentlyPlayed, playSong]);
 
   const handleTogglePlay = useCallback(() => {
-    if (isBGActive) {
-      stopBackgroundTrack();
-      setIsBGActive(false);
-    } else if (currentTrack) {
-      console.log("Song Object (toggle):", currentTrack);
-      playBackgroundTrack(currentTrack.url, currentTrack.name, currentTrack.artist, setIsBGActive);
-    }
-  }, [isBGActive, currentTrack, stopBackgroundTrack, playBackgroundTrack, setIsBGActive]);
+    void togglePlay();
+  }, [togglePlay]);
 
   const handleVolumeChange = useCallback((v: number) => setAudioParam('volume', v), [setAudioParam]);
   const handleToggleMute = useCallback(() => setIsMuted(!isMuted), [isMuted, setIsMuted]);
@@ -121,7 +111,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
                 <PianoIcon className="w-6 h-6 text-black" />
               </div>
               <h1 className="text-xl md:text-2xl font-black tracking-tighter uppercase hidden sm:block">
-                Masti <span className="text-transparent bg-clip-text bg-gradient-to-r from-masti-pink to-masti-cyan">Music</span>
+                Sar<span className="text-transparent bg-clip-text bg-gradient-to-r from-masti-pink to-masti-cyan">gam</span>
               </h1>
             </Link>
           </div>
@@ -147,7 +137,10 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* PAGE CONTENT */}
-      <main className="flex-1 relative z-10 overflow-y-auto custom-scrollbar pb-[180px] md:pb-24">
+      <main className={cn(
+        "flex-1 relative z-10 overflow-y-auto custom-scrollbar",
+        isMusicPath ? "pb-0" : "pb-44 md:pb-32"
+      )}>
         {children}
       </main>
 

@@ -1,4 +1,4 @@
-const DB_NAME = 'masti-music-offline';
+const DB_NAME = 'sargam-offline';
 const DB_VERSION = 1;
 const TRACKS_STORE = 'offline_tracks';
 const METADATA_STORE = 'metadata';
