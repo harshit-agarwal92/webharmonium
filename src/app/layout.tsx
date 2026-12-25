@@ -22,7 +22,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#FF007F",
+  viewportFit: "cover",
+  themeColor: "#EC4899",
   interactiveWidget: "resizes-content",
 };
 
@@ -64,6 +65,7 @@ export const metadata: Metadata = {
 };
 
 import { AuthProvider } from "@/context/AuthContext";
+import { PlaylistPickerProvider } from "@/context/PlaylistPickerContext";
 
 export default function RootLayout({
   children,
@@ -78,9 +80,11 @@ export default function RootLayout({
       <body className="min-h-[100dvh] font-sans bg-black text-white selection:bg-masti-pink/20 overflow-x-hidden">
         <AuthProvider>
           <AudioProvider>
-            <MainLayout>
-              {children}
-            </MainLayout>
+            <PlaylistPickerProvider>
+              <MainLayout>
+                {children}
+              </MainLayout>
+            </PlaylistPickerProvider>
           </AudioProvider>
         </AuthProvider>
       </body>

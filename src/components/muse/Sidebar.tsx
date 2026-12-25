@@ -9,6 +9,7 @@ import {
   Monitor, LogIn, User, Disc, ChevronRight, X
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { triggerInstallModal } from '@/components/InstallPromptModal';
 
 interface SidebarProps {
   activeTab: string;
@@ -113,7 +114,7 @@ export const Sidebar = React.memo(function Sidebar({
         {/* Footer Actions */}
         <div className="space-y-3 sm:space-y-4 pt-6 sm:pt-8">
           <button 
-            onClick={() => { setShowInstallModal(true); setMenuOpen(false); }}
+            onClick={() => { setShowInstallModal(false); triggerInstallModal(); setMenuOpen(false); }}
             className="w-full py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl flex items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-white/5 to-white/5 hover:from-[#EC4899]/20 hover:to-[#8B5CF6]/20 border border-white/5 hover:border-[#8B5CF6]/40 active:scale-95 transition-all duration-300 min-h-[42px]"
           >
             <Monitor className="w-4 h-4 text-[#8B5CF6]" />

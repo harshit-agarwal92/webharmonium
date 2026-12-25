@@ -315,13 +315,13 @@ export async function deletePlaylist(playlistId: string) {
   return requestAuthenticatedApi(undefined, { action: 'delete-playlist', playlistId });
 }
 
-export async function addSongToPlaylist(playlistId: string, song: DbSong, position = 0) {
+export async function addSongToPlaylist(playlistId: string, song: DbSong, position?: number): Promise<ApiResult & { duplicate?: boolean; message?: string }> {
   return requestAuthenticatedApi(undefined, {
     action: 'add-playlist-track',
     playlistId,
     song,
-    position,
-  });
+    ...(typeof position === 'number' ? { position } : {}),
+  }) as Promise<ApiResult & { duplicate?: boolean; message?: string }>;
 }
 
 export async function removeSongFromPlaylist(playlistId: string, songId: string) {

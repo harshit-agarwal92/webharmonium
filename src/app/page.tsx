@@ -19,6 +19,7 @@ import { MusicCarousel } from '@/components/muse/MusicCarousel';
 import { PremiumMusicCard } from '@/components/muse/PremiumMusicCard';
 import { FeaturedPlaylistCard } from '@/components/muse/FeaturedPlaylistCard';
 import { SargamHeroShowcase } from '@/components/muse/SargamHeroShowcase';
+import { PlaylistsPanel } from '@/components/muse/PlaylistsPanel';
 const VirtualHarmonium = dynamic(() => import('@/components/muse/VirtualHarmonium').then(mod => ({ default: mod.VirtualHarmonium })), { ssr: false });
 
 const FEATURED_PLAYLISTS = [
@@ -264,7 +265,7 @@ export default function FuturisticMusicPage() {
   if (!mounted) return <div className="min-h-screen w-full bg-[#050505]" />;
 
   return (
-    <div className="min-h-screen w-full bg-[#09060e] text-white flex overflow-hidden font-sans">
+    <div className="min-h-[100dvh] w-full bg-[#09060e] text-white flex overflow-x-clip font-sans">
       <Sidebar 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
@@ -276,17 +277,18 @@ export default function FuturisticMusicPage() {
         downloadsCount={downloadQueue.length}
       />
 
-      <main className="flex-1 h-screen overflow-y-auto custom-scrollbar relative z-10">
+      <main className="flex-1 min-w-0 min-h-[100dvh] relative z-10 overflow-x-clip">
         <div className="absolute top-0 right-0 w-[280px] sm:w-[500px] h-[280px] sm:h-[500px] bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.15)_0%,_transparent_70%)] pointer-events-none rounded-full" />
         <div className="absolute top-[40%] left-0 w-[250px] sm:w-[400px] h-[250px] sm:h-[400px] bg-[radial-gradient(circle_at_center,_rgba(236,72,153,0.15)_0%,_transparent_70%)] pointer-events-none rounded-full" />
         
-        <div className="p-3 sm:p-6 md:p-10 max-w-7xl mx-auto w-full pb-44 lg:pb-36">
+        <div className="p-3 sm:p-6 md:p-10 max-w-7xl mx-auto w-full pb-[calc(168px+env(safe-area-inset-bottom))] lg:pb-[calc(108px+env(safe-area-inset-bottom))]">
           <TopHeader 
             setMenuOpen={setMenuOpen} 
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             handleSearch={handleSearch}
             setActiveTab={setActiveTab}
+            onSelectTrack={(track, queueTracks) => handlePlaySong(track, queueTracks)}
           />
 
           <AnimatePresence mode="wait">
@@ -603,7 +605,7 @@ export default function FuturisticMusicPage() {
 
                     {searchGroups.related.length > 0 && (
                       <section className="space-y-4">
-                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/45">Related</h4>
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/55">More Results</h4>
                         <div className="flex flex-wrap gap-4 sm:gap-5">
                           {searchGroups.related.slice(0, searchLimit).map((song) => (
                             <PremiumMusicCard
@@ -624,16 +626,11 @@ export default function FuturisticMusicPage() {
 
                     {moreResults.length > 0 && (
                       <section className="space-y-4">
-                        <div className="flex items-center gap-2.5">
-                          <h4 className="text-sm font-black uppercase tracking-[0.2em] text-red-400">More results</h4>
-                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-300">
-                            YouTube
-                          </span>
-                        </div>
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/55">More Results</h4>
                         <div className="flex flex-wrap gap-4 sm:gap-5">
                           {moreResults.map((song) => (
                             <PremiumMusicCard
-                              key={`yt-${song.id}`}
+                              key={`more-${song.id}`}
                               song={song}
                               contextQueue={moreResults}
                               onClick={handlePlaySong}
@@ -758,55 +755,7 @@ export default function FuturisticMusicPage() {
             )}
 
             {activeTab === 'playlists' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-8">
-                <div className="flex items-center justify-between mb-6">
-                  <div>
-                    <h3 className="text-2xl font-black flex items-center gap-2">
-                      <FolderHeart className="w-6 h-6 text-[#8B5CF6]" /> Custom Playlists
-                    </h3>
-                    <p className="text-xs text-white/40 mt-1 font-medium">{customPlaylists.length} playlists created</p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      const name = prompt('Enter playlist name:');
-                      if (name) createPlaylist(name);
-                    }}
-                    className="px-6 py-2.5 bg-white/10 border border-white/20 hover:bg-[#8B5CF6] hover:border-[#8B5CF6] rounded-full text-xs font-bold text-white transition-all"
-                  >
-                    + Create Playlist
-                  </button>
-                </div>
-
-                {customPlaylists.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {customPlaylists.map(pl => (
-                      <div key={pl.id} className="p-5 rounded-2xl bg-[#0f0f0f] border border-white/10 flex flex-col justify-between">
-                        <div>
-                          <h4 className="text-lg font-bold text-white">{pl.name}</h4>
-                          <p className="text-xs text-white/40 mt-1 font-medium">{pl.songs.length} tracks</p>
-                        </div>
-                        <div className="mt-6 flex items-center justify-between">
-                          {pl.songs.length > 0 ? (
-                            <button
-                              onClick={() => handlePlaySong(pl.songs[0], pl.songs)}
-                              className="px-5 py-2 rounded-full bg-[#8B5CF6] text-white text-xs font-bold hover:scale-105 transition-all"
-                            >
-                              Play Playlist
-                            </button>
-                          ) : (
-                            <span className="text-xs text-white/30 italic">Empty playlist</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-20 text-center">
-                    <FolderHeart className="w-16 h-16 text-white/10 mb-4" />
-                    <p className="text-white/40">No custom playlists created yet. Click "+ Create Playlist" to get started!</p>
-                  </div>
-                )}
-              </motion.div>
+              <PlaylistsPanel onPlaySong={(song, q) => handlePlaySong(song, q)} />
             )}
 
             {activeTab === 'genres' && (

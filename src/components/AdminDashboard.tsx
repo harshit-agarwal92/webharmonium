@@ -159,7 +159,7 @@ export default function AdminDashboard({ currentUserEmail }: AdminDashboardProps
           <p className="text-white/80 leading-relaxed">{adminApiStatus.error}</p>
           <div className="pt-2 flex flex-col md:flex-row md:items-center justify-between gap-3 border-t border-amber-500/20 text-[11px] text-white/70">
             <span>
-              Ensure <code className="bg-black/40 text-amber-300 px-1.5 py-0.5 rounded font-mono">SUPABASE_SERVICE_ROLE_KEY</code> is set and run{' '}
+              Configure server database credentials and apply{' '}
               <code className="bg-black/40 text-amber-300 px-1.5 py-0.5 rounded font-mono">supabase/schema.sql</code> in Supabase SQL Editor.
             </span>
             <a

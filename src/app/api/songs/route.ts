@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { SpotifyProvider } from '@/lib/providers/spotify';
 import { SaavnProvider } from '@/lib/providers/saavn';
 import { DeezerProvider } from '@/lib/providers/deezer';
-import { getMatchKey, mergeResults, rankAndGroupSearchResults, scoreSongRelevance } from '@/lib/providers/merge';
+import { mergeResults, rankAndGroupSearchResults, scoreSongRelevance } from '@/lib/providers/merge';
 import { searchYouTubeVideos, type YouTubeTrackResult } from '@/lib/youtubeSearch';
 
 export async function GET(request: Request) {
@@ -25,55 +25,55 @@ export async function GET(request: Request) {
     deezer.search(query, isTrending).catch((e) => { console.error(e); return []; }),
   ]);
 
-  const merged = mergeResults([saavnResults, deezerResults, spotifyResults]);
+  const primaryMerged = mergeResults([saavnResults, deezerResults, spotifyResults]);
 
   if (isTrending) {
     return NextResponse.json({
       success: true,
-      results: merged,
-      groups: { artists: [], songs: merged, related: [] },
+      results: primaryMerged,
+      groups: { artists: [], songs: primaryMerged, related: [] },
       moreResults: [],
-      usedYouTubeFallback: false,
     });
   }
 
-  const { results, groups } = rankAndGroupSearchResults(merged, rawQuery);
+  const isDebug = process.env.NODE_ENV !== 'production' || searchParams.get('debug') === '1';
 
-  // 2. Check if JioSaavn has an exact match or >= 3 good matches
+  // 2. Check if JioSaavn has a strong exact match (+100)
   const saavnScored = saavnResults.map((song) => ({
     song,
     ...scoreSongRelevance(song, rawQuery),
   }));
-  const hasExactMatch = saavnScored.some((s) => s.score >= 800);
-  const goodSaavnCount = saavnScored.filter((s) => s.score >= 400).length;
-  const shouldFallbackToYouTube = !hasExactMatch || goodSaavnCount < 3;
+  const hasExactMatch = saavnScored.some((s) => s.score >= 100 && s.bucket === 'songs');
+  const goodSaavnCount = saavnScored.filter((s) => s.score >= 50 && s.bucket === 'songs').length;
+  const shouldFetchFallback = !hasExactMatch || goodSaavnCount < 3;
 
-  // 3. Automatically call YouTube Data API v3 fallback when JioSaavn is weak/empty
-  let moreResults: YouTubeTrackResult[] = [];
-  if (shouldFallbackToYouTube && process.env.YOUTUBE_API_KEY?.trim()) {
-    const ytRaw = await searchYouTubeVideos(rawQuery, 8);
+  // 3. Merge primary + fallback results into ONE array first, then deduplicate and score/sort together
+  let fallbackResults: YouTubeTrackResult[] = [];
+  if (shouldFetchFallback && process.env.YOUTUBE_API_KEY?.trim()) {
+    fallbackResults = await searchYouTubeVideos(rawQuery, 8);
+  }
 
-    // Deduplicate against primary results by both unique id and normalized title|artist key
-    const existingIds = new Set(results.map((r) => String(r.id)));
-    const existingKeys = new Set(results.map((r) => getMatchKey(r)));
+  const combined = mergeResults([primaryMerged, fallbackResults]);
+  const { results, groups, scored } = rankAndGroupSearchResults(combined, rawQuery);
 
-    const seenYtIds = new Set<string>();
-    moreResults = ytRaw.filter((yt) => {
-      if (existingIds.has(yt.id) || seenYtIds.has(yt.videoId)) return false;
-      const key = getMatchKey(yt);
-      if (existingKeys.has(key)) return false;
-      seenYtIds.add(yt.videoId);
-      existingIds.add(yt.id);
-      existingKeys.add(key);
-      return true;
-    });
+  if (isDebug) {
+    console.log(
+      `[Search Debug] Top 5 scored results for "${rawQuery}":`,
+      scored.slice(0, 5).map((entry, idx) => ({
+        rank: idx + 1,
+        title: entry.song.name,
+        artist: entry.song.artist,
+        source: entry.song.source,
+        score: entry.score,
+        bucket: entry.bucket,
+      }))
+    );
   }
 
   return NextResponse.json({
     success: true,
     results,
     groups,
-    moreResults,
-    usedYouTubeFallback: moreResults.length > 0,
+    moreResults: [],
   });
 }

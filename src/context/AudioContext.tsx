@@ -4,6 +4,11 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useAudioEngine } from '@/hooks/useAudioEngine';
 import { logRecentlyPlayed, updateListeningDuration } from '@/lib/db';
 import { sanitizeCoverUrl } from '@/components/SafeCoverImage';
+import {
+  buildSmartQueue,
+  buildRecommendationQuery,
+  getTrackDedupKey,
+} from '@/lib/playback/recommendations';
 
 export interface CanonicalTrack {
   readonly id: string;
@@ -355,30 +360,71 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  // Session history set (prevents repeating already-played tracks in auto-play queue)
+  const playedHistoryRef = React.useRef<Set<string>>(new Set());
+  const isRefillingQueueRef = React.useRef<boolean>(false);
+
+  const refillSmartQueue = React.useCallback(async (seed: CanonicalTrack) => {
+    if (isRefillingQueueRef.current) return;
+    isRefillingQueueRef.current = true;
+
+    try {
+      const recQuery = buildRecommendationQuery(seed);
+      const res = await fetch(`/api/songs?query=${encodeURIComponent(recQuery)}&limit=20`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const rawCandidates = [
+        ...(Array.isArray(data?.results) ? data.results : []),
+        ...(Array.isArray(data?.moreResults) ? data.moreResults : []),
+      ];
+      const normalized = dedupeTrackList(rawCandidates);
+      if (normalized.length === 0) return;
+
+      setQueue((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const existingKeys = new Set(prev.map((t) => getTrackDedupKey(t)));
+        const filteredPool = normalized.filter((t) => {
+          if (existingIds.has(t.id)) return false;
+          const key = getTrackDedupKey(t);
+          return !(key && existingKeys.has(key));
+        });
+        const rankedAdditions = buildSmartQueue(seed, filteredPool, playedHistoryRef.current, 15);
+        if (rankedAdditions.length === 0) return prev;
+        return [...prev, ...rankedAdditions];
+      });
+    } catch {
+      // Non-fatal: keep existing queue playing
+    } finally {
+      isRefillingQueueRef.current = false;
+    }
+  }, []);
+
   const playNext = React.useCallback(() => {
     const activeQueue = queueRef.current;
     if (activeQueue.length === 0) return;
 
     const isShuf = isShuffleRef.current;
+    const prevIdx = currentIndexRef.current;
 
-    setCurrentIndex(prevIdx => {
-      if (isShuf && activeQueue.length > 1) {
-        let randIdx = Math.floor(Math.random() * activeQueue.length);
-        if (randIdx === prevIdx) randIdx = (randIdx + 1) % activeQueue.length;
-        return randIdx;
-      }
+    let nextIdx = prevIdx;
+    if (isShuf && activeQueue.length > 1) {
+      let randIdx = Math.floor(Math.random() * activeQueue.length);
+      if (randIdx === prevIdx) randIdx = (randIdx + 1) % activeQueue.length;
+      nextIdx = randIdx;
+    } else if (repeatModeRef.current === 'off') {
+      nextIdx = prevIdx < activeQueue.length - 1 ? prevIdx + 1 : prevIdx;
+    } else {
+      nextIdx = prevIdx < 0 ? 0 : (prevIdx + 1) % activeQueue.length;
+    }
 
-      if (repeatModeRef.current === 'off') {
-        if (prevIdx < activeQueue.length - 1) {
-          return prevIdx + 1;
-        }
-        return prevIdx;
-      }
+    setCurrentIndex(nextIdx);
 
-      // Default repeat 'all'
-      return prevIdx < 0 ? 0 : (prevIdx + 1) % activeQueue.length;
-    });
-  }, []);
+    // Proactively refill recommendations when nearing the end of the queue
+    if (activeQueue.length - nextIdx <= 3) {
+      const seedTrack = normalizeTrack(activeQueue[nextIdx] || activeQueue[prevIdx]);
+      if (seedTrack) void refillSmartQueue(seedTrack);
+    }
+  }, [refillSmartQueue]);
 
   const playPrevious = React.useCallback(() => {
     const activeQueue = queueRef.current;
@@ -402,11 +448,11 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const handleTrackEndedRef = React.useRef<() => void>(() => {});
   const handleTrackEnded = React.useCallback(() => {
     if (repeatModeRef.current === 'one') {
-      const targetTrack = queueRef.current[currentIndexRef.current];
+      const targetTrack = normalizeTrack(queueRef.current[currentIndexRef.current]);
       if (targetTrack) {
         enginePlayBgTrackRef.current(
-          targetTrack.url || targetTrack,
-          targetTrack.name,
+          targetTrack,
+          targetTrack.title,
           targetTrack.artist,
           setIsBGActive,
           () => handleTrackEndedRef.current()
@@ -491,6 +537,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     // Never restart or overwrite metadata if the exact same track ID is already loaded
     if (activeTrackIdRef.current === targetTrack.id) return;
     activeTrackIdRef.current = targetTrack.id;
+    playedHistoryRef.current.add(targetTrack.id);
 
     // Reset playing badge & error immediately until new audio reports playing
     setIsBGActive(false);
@@ -563,37 +610,47 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [togglePlay, playNext, playPrevious]);
 
-  // Plays a song using its immutable canonical track object keyed by unique ID
-  const playSong = React.useCallback((song: any, newQueue?: any[]) => {
+  // Decoupled Smart Queue: starting a song NEVER uses raw searchResults[index + 1].
+  // It plays `song` at index 0, then queues mood/genre/artist-matched recommendations
+  // filtered against duplicates and tracks already played in this session.
+  const playSong = React.useCallback((song: any, candidatePool?: any[]) => {
     const canonical = normalizeTrack(song);
     if (!canonical) return;
 
-    const rawQueue = newQueue && Array.isArray(newQueue) && newQueue.length > 0
-      ? newQueue
-      : queueRef.current;
-
-    let targetQueue = dedupeTrackList(rawQueue);
-    if (targetQueue.length === 0) {
-      targetQueue = [canonical];
+    // If user clicks a track already inside the current active queue (e.g. from Up Next),
+    // jump cleanly to that index without destroying the smart queue.
+    const existingQueue = queueRef.current;
+    const isFromCurrentQueue =
+      !candidatePool || candidatePool === existingQueue;
+    if (isFromCurrentQueue) {
+      const existingIdx = existingQueue.findIndex((t) => t.id === canonical.id);
+      if (existingIdx !== -1) {
+        if (activeTrackIdRef.current === canonical.id) return;
+        setCurrentTrack(existingQueue[existingIdx]);
+        setCurrentIndex(existingIdx);
+        return;
+      }
     }
 
-    let foundIndex = targetQueue.findIndex((t) => t.id === canonical.id);
-    if (foundIndex === -1) {
-      targetQueue = [...targetQueue, canonical];
-      foundIndex = targetQueue.length - 1;
-    }
+    // Build decoupled smart recommendation queue seeded by `canonical`
+    const pool = dedupeTrackList([
+      ...(Array.isArray(candidatePool) ? candidatePool : []),
+      ...existingQueue,
+    ]);
 
-    // If user clicks the currently active track, keep playing cleanly without restarting
-    if (activeTrackIdRef.current === canonical.id) {
-      setQueue(targetQueue);
-      setCurrentIndex(foundIndex);
-      return;
-    }
+    const smartNext = buildSmartQueue(canonical, pool, playedHistoryRef.current, 24);
+    const nextQueue = [canonical, ...smartNext];
 
-    setQueue(targetQueue);
-    setCurrentTrack(targetQueue[foundIndex]);
-    setCurrentIndex(foundIndex);
-  }, []);
+    playedHistoryRef.current.add(canonical.id);
+    setQueue(nextQueue);
+    setCurrentTrack(canonical);
+    setCurrentIndex(0);
+
+    // If local candidates are low, asynchronously refill with mood/artist-matched tracks
+    if (smartNext.length < 6) {
+      void refillSmartQueue(canonical);
+    }
+  }, [refillSmartQueue]);
 
   useEffect(() => {
     engine.setAudioParam('volume', isMuted ? 0 : volume);

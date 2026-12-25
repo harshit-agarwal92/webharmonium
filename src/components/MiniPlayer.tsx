@@ -1,7 +1,8 @@
-import { Play, Pause, SkipForward, Volume2, SkipBack, VolumeX, ChevronDown, Download, Heart, Shuffle, Repeat, ListMusic, Moon, FileText, X, Trash2 } from 'lucide-react';
+import { Play, Pause, SkipForward, Volume2, SkipBack, VolumeX, ChevronDown, Heart, Shuffle, Repeat, ListMusic, ListPlus, Moon, FileText, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useAudio } from '@/context/AudioContext';
+import { usePlaylistPicker } from '@/context/PlaylistPickerContext';
 import { useState, useEffect } from 'react';
 import { SafeCoverImage, sanitizeCoverUrl, DEFAULT_COVER_DATA_URI } from '@/components/SafeCoverImage';
 
@@ -27,6 +28,7 @@ export function MiniPlayer({
     isLiked, toggleLikedSong, queue, playSong,
     sleepTimer, setSleepTimer, playbackError, clearPlaybackError
   } = useAudio();
+  const { openPlaylistPicker } = usePlaylistPicker();
 
   const [localTime, setLocalTime] = useState(0);
   const [localDuration, setLocalDuration] = useState(0.1);
@@ -37,18 +39,21 @@ export function MiniPlayer({
   const [activeTab, setActiveTab] = useState<'player' | 'lyrics'>('player');
 
   useEffect(() => {
-    let frameId: number;
-    const updateProgress = () => {
+    const syncOnce = () => {
       const audio = getBgAudio();
       if (audio) {
-        setLocalTime(audio.currentTime);
-        setLocalDuration(audio.duration || 0.1);
+        setLocalTime(Number(audio.currentTime) || 0);
+        setLocalDuration(Number(audio.duration) || 0.1);
       }
-      frameId = requestAnimationFrame(updateProgress);
     };
-    frameId = requestAnimationFrame(updateProgress);
-    return () => cancelAnimationFrame(frameId);
-  }, [getBgAudio]);
+    syncOnce();
+
+    if (!isPlaying) return;
+
+    // Poll every 250ms while playing instead of 60fps rAF to keep mobile smooth & cool
+    const interval = window.setInterval(syncOnce, 250);
+    return () => window.clearInterval(interval);
+  }, [getBgAudio, isPlaying, currentTrack?.id]);
 
   const progress = localDuration > 0 ? localTime / localDuration : 0;
 
@@ -78,43 +83,35 @@ export function MiniPlayer({
             exit={{ y: 100, opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
             onClick={() => setIsPlayerExpanded(true)}
-            className="fixed bottom-[76px] lg:bottom-4 left-2.5 right-2.5 sm:left-4 sm:right-4 lg:left-[284px] lg:right-6 h-[66px] sm:h-[72px] bg-[#120e1b]/90 backdrop-blur-2xl rounded-2xl z-[85] flex items-center px-3 sm:px-5 border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden cursor-pointer active:scale-[0.99] transition-transform"
+            className="fixed bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 h-[72px] sm:h-[80px] lg:pb-[env(safe-area-inset-bottom)] bg-[#120e1b]/95 backdrop-blur-xl z-50 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 border-t border-white/15 shadow-[0_-8px_30px_rgba(0,0,0,0.6)] cursor-pointer"
           >
             {/* Progress Bar overlay */}
-            <div className="absolute top-0 left-0 w-full h-[2px] bg-white/10 overflow-hidden">
+            <div className="absolute top-0 left-0 right-0 h-[2px] bg-white/10 overflow-hidden">
               <motion.div
                 className="h-full bg-gradient-to-r from-[#EC4899] via-[#A855F7] to-[#00F0FF]"
-                style={{ width: `${progress * 100}%` }}
+                style={{ width: `${Math.min(100, Math.max(0, progress * 100))}%` }}
               />
             </div>
 
-            <div className="flex items-center gap-3 flex-1 min-w-0 pr-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 overflow-hidden">
               {currentTrack && (
                 <>
-                  <motion.div layoutId="player-artwork" className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shadow-lg shrink-0 relative bg-[#1c1626] border border-white/10">
+                  <motion.div layoutId="player-artwork" className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shadow-md shrink-0 relative bg-[#1c1626] border border-white/10">
                     <SafeCoverImage
                       src={currentTrack.coverUrl || currentTrack.image}
                       alt={currentTrack.title || currentTrack.name || 'Cover'}
                       loading="eager"
                     />
                   </motion.div>
-                  <div className="flex flex-col min-w-0">
-                    <motion.h4 layoutId="player-title" className="text-xs sm:text-sm font-bold truncate tracking-tight text-white">
+                  <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+                    <motion.h4 layoutId="player-title" className="text-xs sm:text-sm font-bold truncate tracking-tight text-white leading-tight">
                       {currentTrack.title || currentTrack.name || 'Unknown Track'}
                     </motion.h4>
-                    <motion.p layoutId="player-artist" className="text-[10px] sm:text-[11px] text-white/55 truncate font-medium mt-0.5 flex items-center gap-1.5">
+                    <motion.p layoutId="player-artist" className="text-[10px] sm:text-xs text-white/60 font-medium mt-0.5 min-w-0 overflow-hidden truncate">
                       {playbackError ? (
                         <span className="text-red-300 truncate">{playbackError}</span>
                       ) : (
-                        <>
-                          <span className="truncate">{currentTrack.artist || 'Sargam'}</span>
-                          <span className={cn(
-                            "text-[8px] font-black uppercase px-1.5 py-0.5 rounded shrink-0",
-                            currentTrack.source === 'youtube' ? "bg-red-500/20 text-red-300" : "bg-emerald-500/15 text-emerald-300"
-                          )}>
-                            {currentTrack.source === 'youtube' ? 'YT' : 'HD'}
-                          </span>
-                        </>
+                        currentTrack.artist || 'Sargam'
                       )}
                     </motion.p>
                   </div>
@@ -122,24 +119,34 @@ export function MiniPlayer({
               )}
             </div>
 
-            <div className="flex items-center gap-3 shrink-0" onClick={e => e.stopPropagation()}>
-              <span className="hidden md:block text-[10px] font-bold text-white/40 tracking-wider">
+            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0" onClick={e => e.stopPropagation()}>
+              <span className="hidden md:block text-[10px] font-bold text-white/45 tracking-wider tabular-nums mr-1 whitespace-nowrap">
                 {formatTime(localTime)} / {formatTime(localDuration)}
               </span>
 
-              <button onClick={onPrev} className="p-2 text-white/60 hover:text-white transition-colors hidden sm:block">
+              <button
+                type="button"
+                onClick={() => currentTrack && openPlaylistPicker(currentTrack)}
+                aria-label="Add to Playlist"
+                title="Add to Playlist"
+                className="p-2 text-white/60 hover:text-white transition-colors flex items-center justify-center shrink-0"
+              >
+                <ListPlus className="w-4 h-4" />
+              </button>
+
+              <button onClick={onPrev} aria-label="Previous track" className="p-2 text-white/60 hover:text-white transition-colors hidden sm:flex items-center justify-center">
                 <SkipBack className="w-4 h-4 fill-current" />
               </button>
 
-              <button onClick={onTogglePlay} className="p-2.5 bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white rounded-full shadow-[0_0_20px_rgba(236,72,153,0.4)] hover:scale-105 active:scale-95 transition-transform">
+              <button onClick={onTogglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="w-9 h-9 sm:w-10 sm:h-10 bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white rounded-full shadow-md flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shrink-0">
                 {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 translate-x-[1px] fill-current" />}
               </button>
 
-              <button onClick={onNext} className="p-2 text-white/60 hover:text-white transition-colors">
+              <button onClick={onNext} aria-label="Next track" className="p-2 text-white/70 hover:text-white transition-colors flex items-center justify-center shrink-0">
                 <SkipForward className="w-4 h-4 fill-current" />
               </button>
 
-              <button onClick={onToggleMute} className="p-2 text-white/40 hover:text-white transition-colors hidden md:block">
+              <button onClick={onToggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'} className="p-2 text-white/45 hover:text-white transition-colors hidden md:flex items-center justify-center">
                 {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
               </button>
             </div>
@@ -234,12 +241,24 @@ export function MiniPlayer({
                       <motion.h2 layoutId="player-title" className="text-2xl md:text-3xl font-black text-white truncate tracking-tight">{currentTrack?.title || currentTrack?.name}</motion.h2>
                       <motion.p layoutId="player-artist" className="text-base text-white/50 truncate font-medium mt-1">{currentTrack?.artist || 'Sargam'}</motion.p>
                     </div>
-                    <button 
-                      onClick={() => toggleLikedSong(currentTrack)} 
-                      className="p-3 text-white/50 hover:text-masti-pink transition-colors"
-                    >
-                      <Heart className={cn("w-7 h-7 transition-colors", liked ? "fill-[#EC4899] text-[#EC4899]" : "text-white/50")} />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => currentTrack && openPlaylistPicker(currentTrack)}
+                        className="p-3 text-white/60 hover:text-white transition-colors"
+                        title="Add to Playlist"
+                        aria-label="Add to Playlist"
+                      >
+                        <ListPlus className="w-6 h-6" />
+                      </button>
+                      <button 
+                        onClick={() => toggleLikedSong(currentTrack)} 
+                        className="p-3 text-white/50 hover:text-masti-pink transition-colors"
+                        aria-label="Toggle favorite"
+                      >
+                        <Heart className={cn("w-7 h-7 transition-colors", liked ? "fill-[#EC4899] text-[#EC4899]" : "text-white/50")} />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Playback Error Banner (with one-click Skip Track) */}

@@ -89,7 +89,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const handlePrev = useCallback(() => playPrevious(), [playPrevious]);
 
   return (
-    <div className="relative min-h-[100dvh] w-full bg-black text-white font-sans overflow-hidden flex flex-col">
+    <div className="relative min-h-[100dvh] w-full bg-black text-white font-sans overflow-x-clip flex flex-col">
       {/* DYNAMIC AMBIENT ARTWORK BACKDROP */}
       {currentTrack?.image && (
         <div 
@@ -138,8 +138,8 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
 
       {/* PAGE CONTENT */}
       <main className={cn(
-        "flex-1 relative z-10 overflow-y-auto custom-scrollbar",
-        isMusicPath ? "pb-0" : "pb-44 md:pb-32"
+        "flex-1 relative z-10 w-full",
+        isMusicPath ? "pb-0" : "pb-[calc(168px+env(safe-area-inset-bottom))] lg:pb-[calc(108px+env(safe-area-inset-bottom))]"
       )}>
         {children}
       </main>

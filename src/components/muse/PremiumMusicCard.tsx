@@ -2,9 +2,10 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Play, Pause, Plus, Heart } from 'lucide-react';
+import { Play, Pause, ListPlus, Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SafeCoverImage } from '@/components/SafeCoverImage';
+import { usePlaylistPicker } from '@/context/PlaylistPickerContext';
 
 interface PremiumMusicCardProps {
   song: any;
@@ -18,8 +19,9 @@ interface PremiumMusicCardProps {
 }
 
 export const PremiumMusicCard = React.memo(function PremiumMusicCard({
-  song, onClick, onFav, onDl, isFav, isActive = false, isPlaying = false, contextQueue
+  song, onClick, onFav, isFav, isActive = false, isPlaying = false, contextQueue
 }: PremiumMusicCardProps) {
+  const { openPlaylistPicker } = usePlaylistPicker();
   const title = song?.title || song?.name || 'Unknown Track';
   const artist = song?.artist || 'Unknown Artist';
   const cover = song?.coverUrl || song?.image || '';
@@ -33,8 +35,8 @@ export const PremiumMusicCard = React.memo(function PremiumMusicCard({
       className={cn(
         "w-36 sm:w-44 md:w-48 p-2.5 sm:p-3 rounded-[20px] border shrink-0 group select-none cursor-pointer overflow-hidden transition-all duration-200 ease-out active:scale-[0.97] hover:-translate-y-1",
         isActive
-          ? "bg-gradient-to-b from-[#241335]/90 to-[#110d18]/95 border-[#EC4899]/60 shadow-[0_10px_35px_rgba(236,72,153,0.22)]"
-          : "bg-[#121116]/90 border-white/[0.06] hover:border-[#8B5CF6]/40 hover:bg-[#181620]"
+          ? "bg-[#241335] border-[#EC4899]/60 shadow-md md:shadow-[0_10px_35px_rgba(236,72,153,0.22)]"
+          : "bg-[#121116] border-white/[0.06] hover:border-[#8B5CF6]/40 hover:bg-[#181620]"
       )}
       onClick={() => onClick(song, contextQueue)}
     >
@@ -55,7 +57,7 @@ export const PremiumMusicCard = React.memo(function PremiumMusicCard({
         {/* Heart Icon Overlay */}
         <button
           onClick={(e) => { e.stopPropagation(); onFav(song, e); }}
-          className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/55 backdrop-blur-md text-white/80 hover:text-[#EC4899] active:scale-90 transition-all w-8 h-8 flex items-center justify-center border border-white/10"
+          className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md text-white/80 hover:text-[#EC4899] active:scale-90 transition-transform w-8 h-8 flex items-center justify-center border border-white/10"
           aria-label="Favorite song"
         >
           <Heart className={cn("w-3.5 h-3.5", isFav ? "fill-[#EC4899] text-[#EC4899]" : "text-white")} />
@@ -77,7 +79,7 @@ export const PremiumMusicCard = React.memo(function PremiumMusicCard({
 
         {/* Live Animated Equalizer Badge */}
         {isActive && (
-          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md border border-[#EC4899]/40 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5">
+          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-black/80 md:bg-black/75 md:backdrop-blur-md border border-[#EC4899]/40 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5">
             {isPlaying ? (
               <div className="flex items-end gap-0.5 h-2.5">
                 <span className="w-0.5 bg-[#EC4899] animate-[bounce_0.8s_infinite_100ms] h-full" />
@@ -99,11 +101,16 @@ export const PremiumMusicCard = React.memo(function PremiumMusicCard({
             {title}
           </h4>
           <button
-            onClick={(e) => { e.stopPropagation(); onDl(song, e); }}
-            className="p-0.5 rounded text-white/30 hover:text-white active:scale-90 transition-colors shrink-0"
-            aria-label="Add to queue"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openPlaylistPicker(song);
+            }}
+            className="p-1 rounded-lg text-white/45 hover:text-white hover:bg-white/10 active:scale-90 transition-colors shrink-0"
+            title="Add to Playlist"
+            aria-label="Add to Playlist"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <ListPlus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
         </div>
 

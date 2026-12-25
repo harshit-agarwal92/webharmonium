@@ -18,6 +18,7 @@ import { MusicCarousel } from '@/components/muse/MusicCarousel';
 import { PremiumMusicCard } from '@/components/muse/PremiumMusicCard';
 import { FeaturedPlaylistCard } from '@/components/muse/FeaturedPlaylistCard';
 import { SargamHeroShowcase } from '@/components/muse/SargamHeroShowcase';
+import { PlaylistsPanel } from '@/components/muse/PlaylistsPanel';
 const VirtualHarmonium = dynamic(() => import('@/components/muse/VirtualHarmonium').then(mod => ({ default: mod.VirtualHarmonium })), { ssr: false });
 
 const FEATURED_PLAYLISTS = [
@@ -283,7 +284,7 @@ export default function FuturisticMusicPage() {
   if (!mounted) return <div className="min-h-screen w-full bg-[#050505]" />;
 
   return (
-    <div className="min-h-screen w-full bg-[#09060e] text-white flex overflow-hidden font-sans">
+    <div className="min-h-[100dvh] w-full bg-[#09060e] text-white flex overflow-x-clip font-sans">
       <Sidebar 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
@@ -295,17 +296,18 @@ export default function FuturisticMusicPage() {
         downloadsCount={downloadQueue.length}
       />
 
-      <main className="flex-1 h-screen overflow-y-auto custom-scrollbar relative z-10">
+      <main className="flex-1 min-w-0 min-h-[100dvh] relative z-10 overflow-x-clip">
         <div className="absolute top-0 right-0 w-[280px] sm:w-[500px] h-[280px] sm:h-[500px] bg-[#8B5CF6]/10 blur-[150px] pointer-events-none rounded-full" />
         <div className="absolute top-[40%] left-0 w-[250px] sm:w-[400px] h-[250px] sm:h-[400px] bg-[#EC4899]/10 blur-[150px] pointer-events-none rounded-full" />
         
-        <div className="p-3 sm:p-6 md:p-10 max-w-7xl mx-auto w-full pb-44 lg:pb-36">
+        <div className="p-3 sm:p-6 md:p-10 max-w-7xl mx-auto w-full pb-[calc(168px+env(safe-area-inset-bottom))] lg:pb-[calc(108px+env(safe-area-inset-bottom))]">
           <TopHeader 
             setMenuOpen={setMenuOpen} 
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             handleSearch={handleSearch}
             setActiveTab={setActiveTab}
+            onSelectTrack={(track, queueTracks) => handlePlaySong(track, queueTracks)}
           />
 
           <AnimatePresence mode="wait">
@@ -612,7 +614,7 @@ export default function FuturisticMusicPage() {
 
                     {searchGroups.related.length > 0 && (
                       <section className="space-y-4">
-                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/45">Related</h4>
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/55">More Results</h4>
                         <div className="flex flex-wrap gap-4 sm:gap-5">
                           {searchGroups.related.map((song) => (
                             <PremiumMusicCard
@@ -632,16 +634,11 @@ export default function FuturisticMusicPage() {
 
                     {moreResults.length > 0 && (
                       <section className="space-y-4">
-                        <div className="flex items-center gap-2.5">
-                          <h4 className="text-sm font-black uppercase tracking-[0.2em] text-red-400">More results</h4>
-                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-300">
-                            YouTube
-                          </span>
-                        </div>
+                        <h4 className="text-sm font-black uppercase tracking-[0.2em] text-white/55">More Results</h4>
                         <div className="flex flex-wrap gap-4 sm:gap-5">
                           {moreResults.map((song) => (
                             <PremiumMusicCard
-                              key={`yt-${song.id}`}
+                              key={`more-${song.id}`}
                               song={song}
                               onClick={() => handlePlaySong(song, moreResults)}
                               onFav={(e) => toggleFavorite(song, e)}
@@ -678,6 +675,10 @@ export default function FuturisticMusicPage() {
                   Go Back to Home
                 </button>
               </motion.div>
+            )}
+
+            {activeTab === 'playlists' && (
+              <PlaylistsPanel onPlaySong={(song, q) => handlePlaySong(song, q)} />
             )}
 
             {/* Other tabs fallback view */}

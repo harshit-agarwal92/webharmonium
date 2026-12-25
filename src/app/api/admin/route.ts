@@ -38,10 +38,22 @@ function isMissingTableError(err: unknown): boolean {
   );
 }
 
+function isForeignKeyError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = 'message' in err ? String((err as { message?: unknown }).message || '') : '';
+  return code === '23503' || /foreign key constraint|playlists_user_id_fkey/i.test(msg);
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function formatDbError(err: unknown, fallback: string): string {
   const msg = err instanceof Error ? err.message : typeof err === 'object' && err && 'message' in err ? String((err as { message: unknown }).message) : fallback;
   if (isMissingTableError(err)) {
     return `${msg} — Please run supabase/schema.sql in your Supabase SQL Editor to create the required Sargam tables.`;
+  }
+  if (isForeignKeyError(err)) {
+    return 'Playlist foreign key mismatch (playlists_user_id_fkey). Please re-run supabase/schema.sql in Supabase SQL Editor so playlists.user_id references public.profiles(id).';
   }
   return msg || fallback;
 }
@@ -107,10 +119,8 @@ function getAdminDatabase(): SupabaseClient | null {
 }
 
 function adminDatabaseConfigError() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()) {
-    return 'Supabase URL is not configured. Set NEXT_PUBLIC_SUPABASE_URL in your environment.';
-  }
-  return 'Admin service key is missing. Set SUPABASE_SERVICE_ROLE_KEY in .env.local / hosting environment to enable server-side database access.';
+  console.error('[admin API] Supabase server environment variables are missing or invalid.');
+  return 'Database service is temporarily unavailable.';
 }
 
 async function ensureProfile(
@@ -155,20 +165,131 @@ async function ensureProfile(
 
   const { data, error } = await database
     .from('profiles')
-    .insert({
-      id: randomUUID(),
-      email: identity.email,
-      display_name: (overrides?.display_name?.trim() || identity.name || 'Listener').slice(0, 120),
-      avatar_url: (overrides?.avatar_url ?? identity.avatarUrl) || null,
-      role: isSuper ? 'admin' : 'user',
-      tier: 'free',
-      is_suspended: false,
-    })
+    .upsert(
+      {
+        id: randomUUID(),
+        email: identity.email,
+        display_name: (overrides?.display_name?.trim() || identity.name || 'Listener').slice(0, 120),
+        avatar_url: (overrides?.avatar_url ?? identity.avatarUrl) || null,
+        role: isSuper ? 'admin' : 'user',
+        tier: 'free',
+        is_suspended: false,
+      },
+      { onConflict: 'email', ignoreDuplicates: true }
+    )
     .select('id, email, display_name, avatar_url, role, tier, is_suspended, created_at, updated_at')
-    .single();
+    .maybeSingle();
 
   if (error) throw error;
-  return data as ProfileRecord;
+  if (data) return data as ProfileRecord;
+
+  // Concurrent upsert created the row first — fetch it cleanly
+  const { data: refetched, error: refetchError } = await database
+    .from('profiles')
+    .select('id, email, display_name, avatar_url, role, tier, is_suspended, created_at, updated_at')
+    .eq('email', identity.email)
+    .single();
+  if (refetchError || !refetched) {
+    throw refetchError || new Error('Could not create or load your user profile.');
+  }
+  return refetched as ProfileRecord;
+}
+
+/** Validates that a UUID exists in public.profiles before writing playlists.user_id */
+async function verifyProfileId(database: SupabaseClient, profileId: unknown): Promise<string | null> {
+  const id = typeof profileId === 'string' ? profileId.trim() : '';
+  if (!id || !UUID_REGEX.test(id)) return null;
+
+  const { data, error } = await database
+    .from('profiles')
+    .select('id')
+    .eq('id', id)
+    .maybeSingle();
+  if (error || !data?.id) return null;
+  return String(data.id);
+}
+
+/**
+ * Ensures the caller's profile exists in public.profiles and inserts a playlist
+ * using ONLY the server-verified user_id (never trusts client-supplied user_id).
+ * Automatically recovers if a stale FK points to a legacy public.users table.
+ */
+async function insertPlaylistSafely(
+  database: SupabaseClient,
+  identity: FirebaseIdentity,
+  verifiedProfile: ProfileRecord,
+  payload: {
+    name: string;
+    description: string | null;
+    cover_url: string | null;
+    is_curated: boolean;
+  }
+) {
+  let targetUserId = await verifyProfileId(database, verifiedProfile?.id);
+  if (!targetUserId) {
+    const refreshed = await ensureProfile(database, identity);
+    targetUserId = await verifyProfileId(database, refreshed.id);
+  }
+  if (!targetUserId) {
+    return {
+      data: null,
+      error: new Error('User profile is missing in public.profiles. Please sign out and sign in again.'),
+    };
+  }
+
+  const firstAttempt = await database
+    .from('playlists')
+    .insert({
+      user_id: targetUserId,
+      name: payload.name,
+      description: payload.description,
+      cover_url: payload.cover_url,
+      is_curated: payload.is_curated,
+    })
+    .select('*')
+    .single();
+
+  if (!firstAttempt.error) return firstAttempt;
+
+  if (isForeignKeyError(firstAttempt.error)) {
+    // Legacy compatibility: if playlists_user_id_fkey still references public.users(id),
+    // upsert the verified caller there and retry once with that server-verified ID.
+    try {
+      const { data: legacyUser } = await database
+        .from('users')
+        .upsert(
+          {
+            id: targetUserId,
+            email: identity.email,
+            name: verifiedProfile.display_name || identity.name || 'Listener',
+            avatar_url: verifiedProfile.avatar_url || identity.avatarUrl || null,
+            role: verifiedProfile.role === 'admin' ? 'admin' : 'user',
+          },
+          { onConflict: 'email' }
+        )
+        .select('id')
+        .maybeSingle();
+
+      if (legacyUser?.id) {
+        const retry = await database
+          .from('playlists')
+          .insert({
+            user_id: String(legacyUser.id),
+            name: payload.name,
+            description: payload.description,
+            cover_url: payload.cover_url,
+            is_curated: payload.is_curated,
+          })
+          .select('*')
+          .single();
+        if (!retry.error) return retry;
+      }
+    } catch {
+      // Legacy public.users table doesn't exist — fall through to original FK error
+    }
+  }
+
+  return firstAttempt;
 }
 
 async function verifyAdminAccess(database: SupabaseClient, identity: FirebaseIdentity): Promise<{ ok: true; profile: ProfileRecord } | { ok: false; response: NextResponse }> {
@@ -215,7 +336,8 @@ export async function GET(request: Request) {
       }
       return NextResponse.json({ success: true, data: data || [] });
     } catch (error) {
-      return jsonError(formatDbError(error, 'Could not load public tracks.'), 500);
+      console.error('[admin API] public_tracks failed:', error);
+      return jsonError('Could not load public tracks.', 500);
     }
   }
 
@@ -235,7 +357,8 @@ export async function GET(request: Request) {
       }
       return NextResponse.json({ success: true, data: data || [] });
     } catch (error) {
-      return jsonError(formatDbError(error, 'Could not load featured sections.'), 500);
+      console.error('[admin API] public_featured_sections failed:', error);
+      return jsonError('Could not load featured sections.', 500);
     }
   }
 
@@ -255,7 +378,8 @@ export async function GET(request: Request) {
       }
       return NextResponse.json({ success: true, data: data || [] });
     } catch (error) {
-      return jsonError(formatDbError(error, 'Could not load curated playlists.'), 500);
+      console.error('[admin API] public_curated_playlists failed:', error);
+      return jsonError('Could not load curated playlists.', 500);
     }
   }
 
@@ -316,20 +440,41 @@ export async function GET(request: Request) {
 
     if (resource === 'playlists') {
       const profile = await ensureProfile(database, identity);
-      const { data, error } = await database
+      const isAdminUser = profile.role === 'admin' || identity.email === ADMIN_EMAIL;
+
+      const userPlaylistsRes = await database
         .from('playlists')
         .select('*, playlist_tracks(*)')
         .eq('user_id', profile.id)
         .order('created_at', { ascending: false });
-      if (error) throw error;
+      if (userPlaylistsRes.error) throw userPlaylistsRes.error;
+
+      let combined = userPlaylistsRes.data || [];
+
+      if (isAdminUser) {
+        const curatedRes = await database
+          .from('playlists')
+          .select('*, playlist_tracks(*)')
+          .eq('is_curated', true)
+          .order('created_at', { ascending: false });
+        if (curatedRes.error) throw curatedRes.error;
+
+        const byId = new Map<string, typeof combined[number]>();
+        for (const pl of [...combined, ...(curatedRes.data || [])]) {
+          if (!byId.has(pl.id)) byId.set(pl.id, pl);
+        }
+        combined = Array.from(byId.values());
+      }
+
       return NextResponse.json({
         success: true,
-        data: (data || []).map((pl) => ({
+        data: combined.map((pl) => ({
           id: pl.id,
+          user_id: pl.user_id,
           name: pl.name,
           description: pl.description,
           cover_url: pl.cover_url,
-          is_curated: pl.is_curated,
+          is_curated: Boolean(pl.is_curated),
           created_at: pl.created_at,
           songs: (pl.playlist_tracks || [])
             .sort((a: { position?: number }, b: { position?: number }) => (a.position ?? 0) - (b.position ?? 0))
@@ -700,17 +845,13 @@ export async function POST(request: Request) {
       const profile = await ensureProfile(database, identity);
       const name = String(body.name || '').trim().slice(0, 120);
       if (!name) return jsonError('Playlist name is required.', 400);
-      const { data, error } = await database
-        .from('playlists')
-        .insert({
-          user_id: profile.id,
-          name,
-          description: typeof body.description === 'string' ? body.description.trim().slice(0, 500) : null,
-          cover_url: typeof body.cover_url === 'string' ? body.cover_url.trim().slice(0, 2048) : null,
-          is_curated: false,
-        })
-        .select('*')
-        .single();
+
+      const { data, error } = await insertPlaylistSafely(database, identity, profile, {
+        name,
+        description: typeof body.description === 'string' ? body.description.trim().slice(0, 500) : null,
+        cover_url: typeof body.cover_url === 'string' ? body.cover_url.trim().slice(0, 2048) : null,
+        is_curated: false,
+      });
       if (error) throw error;
       return NextResponse.json({ success: true, data: { ...data, songs: [] } });
     }
@@ -727,25 +868,59 @@ export async function POST(request: Request) {
       const profile = await ensureProfile(database, identity);
       const { playlistId, song } = body;
       if (!playlistId || !song?.id) return jsonError('playlistId and song are required.', 400);
-      const { data: pl } = await database.from('playlists').select('user_id').eq('id', playlistId).maybeSingle();
-      if (!pl || (pl.user_id !== profile.id && profile.role !== 'admin')) {
+
+      const isAdminUser = profile.role === 'admin' || identity.email === ADMIN_EMAIL;
+      const { data: pl, error: plError } = await database
+        .from('playlists')
+        .select('user_id, is_curated')
+        .eq('id', playlistId)
+        .maybeSingle();
+      if (plError) throw plError;
+      if (!pl || (pl.user_id !== profile.id && !(isAdminUser && pl.is_curated) && !isAdminUser)) {
         return jsonError('Not authorized to edit this playlist.', 403);
       }
+
+      const songId = String(song.id).slice(0, 256);
+
+      // Duplicate prevention
+      const { data: existingTrack, error: dupErr } = await database
+        .from('playlist_tracks')
+        .select('id')
+        .eq('playlist_id', playlistId)
+        .eq('song_id', songId)
+        .limit(1)
+        .maybeSingle();
+      if (dupErr) throw dupErr;
+      if (existingTrack) {
+        return NextResponse.json({
+          success: true,
+          duplicate: true,
+          message: 'Song is already in this playlist.',
+          data: existingTrack,
+        });
+      }
+
+      // Compute next position server-side
+      const { count } = await database
+        .from('playlist_tracks')
+        .select('id', { count: 'exact', head: true })
+        .eq('playlist_id', playlistId);
+
       const { data, error } = await database
         .from('playlist_tracks')
         .insert({
           playlist_id: playlistId,
-          song_id: String(song.id).slice(0, 256),
-          song_name: String(song.name || 'Unknown Track').slice(0, 256),
+          song_id: songId,
+          song_name: String(song.title || song.name || 'Unknown Track').slice(0, 256),
           song_artist: typeof song.artist === 'string' ? song.artist.slice(0, 256) : null,
-          song_image: typeof song.image === 'string' ? song.image.slice(0, 2048) : null,
-          song_url: typeof song.url === 'string' ? song.url.slice(0, 2048) : null,
-          position: Number.isInteger(body.position) ? body.position : 0,
+          song_image: typeof (song.coverUrl || song.image) === 'string' ? String(song.coverUrl || song.image).slice(0, 2048) : null,
+          song_url: typeof (song.audioUrl || song.url) === 'string' ? String(song.audioUrl || song.url).slice(0, 2048) : null,
+          position: Number.isInteger(body.position) ? body.position : (count ?? 0),
         })
         .select('*')
         .single();
       if (error) throw error;
-      return NextResponse.json({ success: true, data });
+      return NextResponse.json({ success: true, duplicate: false, data });
     }
 
     if (action === 'remove-playlist-track') {
@@ -914,17 +1089,13 @@ export async function POST(request: Request) {
     if (action === 'create-curated-playlist') {
       const name = String(body.name || '').trim();
       if (!name) return jsonError('Playlist name is required.', 400);
-      const { data, error } = await database
-        .from('playlists')
-        .insert({
-          user_id: adminProfile.id,
-          name: name.slice(0, 120),
-          description: body.description ? String(body.description).trim().slice(0, 500) : null,
-          cover_url: body.cover_url ? String(body.cover_url).trim().slice(0, 2048) : null,
-          is_curated: true,
-        })
-        .select('*')
-        .single();
+
+      const { data, error } = await insertPlaylistSafely(database, identity, adminProfile, {
+        name: name.slice(0, 120),
+        description: body.description ? String(body.description).trim().slice(0, 500) : null,
+        cover_url: body.cover_url ? String(body.cover_url).trim().slice(0, 2048) : null,
+        is_curated: true,
+      });
       if (error) throw error;
       return NextResponse.json({ success: true, data: { ...data, playlist_tracks: [] } });
     }

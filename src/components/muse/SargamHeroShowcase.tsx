@@ -2,9 +2,10 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Play, Pause, Heart, Sparkles, Music2, ArrowRight } from 'lucide-react';
+import { Play, Pause, Heart, Sparkles, Music2, ArrowRight, ListPlus } from 'lucide-react';
 import { SafeCoverImage } from '@/components/SafeCoverImage';
 import { FeaturedPlaylistCard } from '@/components/muse/FeaturedPlaylistCard';
+import { usePlaylistPicker } from '@/context/PlaylistPickerContext';
 import { cn } from '@/lib/utils';
 
 interface SargamHeroShowcaseProps {
@@ -41,6 +42,7 @@ export const SargamHeroShowcase = React.memo(function SargamHeroShowcase({
   onQuickSearch,
   onOpenHarmonium,
 }: SargamHeroShowcaseProps) {
+  const { openPlaylistPicker } = usePlaylistPicker();
   const heroTitle = heroTrack?.title || heroTrack?.name || 'Discover Your Sound';
   const heroArtist = heroTrack?.artist || 'Stream live music & play the virtual harmonium';
   const heroCover = heroTrack?.coverUrl || heroTrack?.image || '';
@@ -218,6 +220,19 @@ export const SargamHeroShowcase = React.memo(function SargamHeroShowcase({
                   <span className="hidden md:block text-[11px] text-white/35 truncate max-w-[160px] shrink-0">
                     {song.album && song.album !== 'Single' ? song.album : (song.source || 'Sargam').toUpperCase()}
                   </span>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openPlaylistPicker(song);
+                    }}
+                    className="p-2 rounded-full hover:bg-white/10 text-white/45 hover:text-white transition-colors shrink-0 cursor-pointer"
+                    title="Add to Playlist"
+                    aria-label="Add to Playlist"
+                  >
+                    <ListPlus className="w-4 h-4" />
+                  </button>
 
                   <button
                     onClick={(e) => {

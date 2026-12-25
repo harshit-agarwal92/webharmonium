@@ -145,7 +145,7 @@ export async function searchYouTubeVideos(
           name: title,
           title,
           artist,
-          album: 'YouTube Music',
+          album: 'Single',
           image: coverUrl,
           coverUrl,
           duration: durations.get(videoId) || 0,

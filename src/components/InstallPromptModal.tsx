@@ -1,96 +1,147 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
-import { DownloadCloud, X, Smartphone } from 'lucide-react';
+import { DownloadCloud, X, Smartphone, Share, MoreVertical } from 'lucide-react';
+
+export const OPEN_INSTALL_MODAL_EVENT = 'sargam:open-install';
+
+export function triggerInstallModal() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OPEN_INSTALL_MODAL_EVENT));
+  }
+}
 
 export function InstallPromptModal() {
   const { deferredPrompt, isAppInstalled, triggerInstall } = useInstallPrompt();
   const [showPrompt, setShowPrompt] = useState(false);
+  const [showFallbackGuide, setShowFallbackGuide] = useState(false);
 
+  const isIOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+  // Listen for manual "Install App" button clicks from Sidebar / anywhere
   useEffect(() => {
-    // If already installed, never show
-    if (isAppInstalled) return;
+    const handleManualOpen = async () => {
+      if (isAppInstalled) return;
+      if (deferredPrompt) {
+        const installed = await triggerInstall();
+        if (!installed) {
+          setShowPrompt(true);
+        }
+        return;
+      }
+      setShowFallbackGuide(true);
+      setShowPrompt(true);
+    };
 
-    // Check if user recently dismissed (store in localStorage)
-    const lastDismissed = localStorage.getItem('masti_install_dismissed');
-    if (lastDismissed) {
-      const timeSinceDismiss = Date.now() - parseInt(lastDismissed, 10);
-      // If dismissed within the last hour, don't show
-      if (timeSinceDismiss < 60 * 60 * 1000) return;
+    window.addEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
+    return () => window.removeEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
+  }, [deferredPrompt, isAppInstalled, triggerInstall]);
+
+  // Subtle auto-prompt once per hour when native prompt is ready on mobile
+  useEffect(() => {
+    if (isAppInstalled) return;
+    const lastDismissed = localStorage.getItem('sargam_install_dismissed');
+    if (lastDismissed && Date.now() - parseInt(lastDismissed, 10) < 60 * 60 * 1000) {
+      return;
     }
 
-    // Trigger shortly after engagement to ensure prompt install flow
-    const timer = setTimeout(() => {
-      if (deferredPrompt || /iphone|ipad|ipod/.test(navigator.userAgent.toLowerCase())) {
-         setShowPrompt(true);
+    const timer = window.setTimeout(() => {
+      if (deferredPrompt || isIOS) {
+        setShowFallbackGuide(!deferredPrompt);
+        setShowPrompt(true);
       }
-    }, 3000);
+    }, 4500);
 
-    return () => clearTimeout(timer);
-  }, [deferredPrompt, isAppInstalled]);
+    return () => window.clearTimeout(timer);
+  }, [deferredPrompt, isAppInstalled, isIOS]);
 
-  const handleDismiss = () => {
+  const handleDismiss = useCallback(() => {
     setShowPrompt(false);
-    localStorage.setItem('masti_install_dismissed', Date.now().toString());
-  };
+    localStorage.setItem('sargam_install_dismissed', Date.now().toString());
+  }, []);
 
-  const handleInstallClick = async () => {
+  const handleInstallClick = useCallback(async () => {
     if (deferredPrompt) {
       const success = await triggerInstall();
       if (success) setShowPrompt(false);
     } else {
-      // iOS fallback instructions
-      alert("To install on iOS: Tap the Share button at the bottom of Safari, then tap 'Add to Home Screen'.");
+      setShowFallbackGuide(true);
     }
-  };
+  }, [deferredPrompt, triggerInstall]);
 
   return (
     <AnimatePresence>
       {showPrompt && !isAppInstalled && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={handleDismiss}
+        >
           <motion.div
-            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="w-full max-w-sm glass-card rounded-[32px] p-6 relative overflow-hidden border border-white/20 shadow-[0_0_50px_rgba(255,0,127,0.2)]"
+            exit={{ opacity: 0, scale: 0.94, y: 16 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#14101d] rounded-[28px] p-6 relative overflow-hidden border border-white/15 shadow-2xl"
           >
-            {/* Background glow */}
-            <div className="absolute -top-20 -right-20 w-40 h-40 bg-masti-pink/30 rounded-full blur-[50px]" />
-            <div className="absolute -bottom-20 -left-20 w-40 h-40 bg-masti-cyan/30 rounded-full blur-[50px]" />
-
-            <button 
+            <button
               onClick={handleDismiss}
-              className="absolute top-4 right-4 p-2 text-white/50 hover:text-white transition-colors z-10"
+              aria-label="Close install modal"
+              className="absolute top-4 right-4 p-2 rounded-full bg-white/5 text-white/55 hover:text-white transition-colors"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
 
-            <div className="flex flex-col items-center text-center space-y-4 relative z-10 pt-4">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-masti-pink to-masti-cyan flex items-center justify-center shadow-lg">
+            <div className="flex flex-col items-center text-center space-y-4 pt-2">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#EC4899] to-[#8B5CF6] flex items-center justify-center shadow-lg">
                 <Smartphone className="w-8 h-8 text-white" />
               </div>
-              
+
               <div>
                 <h3 className="text-xl font-black text-white tracking-tight">Install Sargam</h3>
-                <p className="text-sm text-white/60 mt-2 leading-relaxed">
-                  Get the full cinematic experience. Enjoy smoother music playback, background audio, and one-tap access on your home screen.
+                <p className="text-xs sm:text-sm text-white/60 mt-1.5 leading-relaxed">
+                  Launch Sargam as a standalone app with full-screen playback and one-tap home screen access.
                 </p>
               </div>
 
-              <div className="w-full pt-4 flex flex-col gap-3">
-                <button 
-                  onClick={handleInstallClick}
-                  className="w-full py-4 rounded-xl bg-white text-black font-black uppercase tracking-widest text-xs hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)] flex items-center justify-center gap-2"
-                >
-                  <DownloadCloud className="w-4 h-4" /> Install App Now
-                </button>
-                <button 
+              {showFallbackGuide && !deferredPrompt ? (
+                <div className="w-full text-left p-4 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5 text-xs text-white/80">
+                  {isIOS ? (
+                    <>
+                      <p className="font-bold text-white flex items-center gap-2">
+                        <Share className="w-4 h-4 text-[#EC4899]" /> Install on iPhone / iPad
+                      </p>
+                      <p>1. Tap the <strong>Share</strong> icon in Safari&apos;s toolbar.</p>
+                      <p>2. Select <strong>&ldquo;Add to Home Screen&rdquo;</strong>.</p>
+                      <p>3. Tap <strong>Add</strong> to launch Sargam standalone.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-bold text-white flex items-center gap-2">
+                        <MoreVertical className="w-4 h-4 text-[#EC4899]" /> Install on Android / Desktop
+                      </p>
+                      <p>1. Open your browser menu (<strong>⋮</strong> in Chrome).</p>
+                      <p>2. Tap <strong>&ldquo;Install app&rdquo;</strong> or <strong>&ldquo;Add to Home screen&rdquo;</strong>.</p>
+                    </>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="w-full pt-2 flex flex-col gap-2.5">
+                {deferredPrompt && (
+                  <button
+                    onClick={() => void handleInstallClick()}
+                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white font-black uppercase tracking-widest text-xs active:scale-95 transition-transform flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <DownloadCloud className="w-4 h-4" /> Install App Now
+                  </button>
+                )}
+                <button
                   onClick={handleDismiss}
-                  className="w-full py-3 rounded-xl border border-white/10 text-white/50 font-bold uppercase tracking-widest text-[10px] hover:bg-white/5 hover:text-white transition-colors"
+                  className="w-full py-3 rounded-xl border border-white/10 text-white/60 font-bold uppercase tracking-widest text-[10px] hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
                 >
-                  Maybe Later
+                  {deferredPrompt ? 'Maybe Later' : 'Got It'}
                 </button>
               </div>
             </div>

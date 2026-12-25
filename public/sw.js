@@ -1,33 +1,29 @@
-const CACHE_NAME = 'masti-music-cache-v3';
-const ASSETS_TO_CACHE = [
+const CACHE_NAME = 'sargam-cache-v4';
+const STATIC_ASSETS = [
   '/',
   '/music',
   '/harmonium',
   '/manifest.json',
   '/favicon.ico',
-  '/extracted_songs.json'
+  '/default-cover.svg',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            return caches.delete(cache);
-          }
-        })
-      );
-    })
+    caches.keys().then((cacheNames) =>
+      Promise.all(
+        cacheNames
+          .filter((name) => name !== CACHE_NAME)
+          .map((name) => caches.delete(name))
+      )
+    )
   );
   self.clients.claim();
 });
@@ -36,46 +32,56 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
-  
-  // Skip caching external audio streams to save browser storage, but ALLOW /api/ caches for offline metadata
+
+  // Never cache API calls, audio streams, or external media/embeds
   if (
-    url.hostname.includes('saavn') || 
+    url.pathname.startsWith('/api/') ||
     url.pathname.endsWith('.mp3') ||
-    url.pathname.startsWith('/api/stream')
+    url.pathname.endsWith('.wav') ||
+    url.pathname.endsWith('.m4a') ||
+    url.hostname.includes('saavn') ||
+    url.hostname.includes('youtube') ||
+    url.hostname.includes('googlevideo') ||
+    url.hostname.includes('supabase')
   ) {
     return;
   }
 
+  // Only cache same-origin static assets & navigation pages
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Network-first for HTML navigations so users always get fresh app shells
+  if (event.request.headers.get('accept')?.includes('text/html')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static assets (JS, CSS, icons, SVGs)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch fresh version in background and update cache (Stale-While-Revalidate)
-        fetch(event.request).then((networkResponse) => {
-          if (networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
+      const fetchPromise = fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
-        }).catch(() => {/* Silence background network errors */});
-        
-        return cachedResponse;
-      }
-
-      return fetch(event.request).then((networkResponse) => {
-        if (!networkResponse || networkResponse.status !== 200 || (networkResponse.type !== 'basic' && networkResponse.type !== 'cors')) {
           return networkResponse;
-        }
+        })
+        .catch(() => cachedResponse);
 
-        const responseToCache = networkResponse.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseToCache);
-        });
-
-        return networkResponse;
-      }).catch(() => {
-        // Offline fallback for HTML page requests
-        if (event.request.headers.get('accept')?.includes('text/html')) {
-          return caches.match('/');
-        }
-      });
+      return cachedResponse || fetchPromise;
     })
   );
 });

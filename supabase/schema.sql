@@ -106,6 +106,28 @@ create table if not exists public.playlists (
 create index if not exists idx_playlists_user on public.playlists (user_id);
 create index if not exists idx_playlists_curated on public.playlists (is_curated);
 
+-- Repair legacy foreign key if an older schema pointed playlists.user_id to auth.users or public.users
+do $$
+begin
+  if exists (
+    select 1
+    from pg_constraint c
+    join pg_class t on t.oid = c.conrelid
+    join pg_namespace n on n.oid = t.relnamespace
+    where n.nspname = 'public'
+      and t.relname = 'playlists'
+      and c.conname = 'playlists_user_id_fkey'
+  ) then
+    alter table public.playlists drop constraint playlists_user_id_fkey;
+  end if;
+
+  alter table public.playlists
+    add constraint playlists_user_id_fkey
+    foreign key (user_id) references public.profiles(id) on delete cascade;
+exception when others then
+  raise notice 'Could not update playlists_user_id_fkey: %', sqlerrm;
+end $$;
+
 drop trigger if exists trg_playlists_updated_at on public.playlists;
 create trigger trg_playlists_updated_at
   before update on public.playlists
