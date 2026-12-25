@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { triggerInstallModal } from '@/components/InstallPromptModal';
+import { useInstallPrompt } from '@/hooks/useInstallPrompt';
 
 interface SidebarProps {
   activeTab: string;
@@ -33,6 +34,7 @@ export const Sidebar = React.memo(function Sidebar({
   downloadsCount
 }: SidebarProps) {
   const { user, isAdmin, logout } = useAuth();
+  const { isAppInstalled } = useInstallPrompt();
   const [showUserDropdown, setShowUserDropdown] = useState(false);
 
   return (
@@ -113,26 +115,31 @@ export const Sidebar = React.memo(function Sidebar({
 
         {/* Footer Actions */}
         <div className="space-y-3 sm:space-y-4 pt-6 sm:pt-8">
-          {/* Android mobile: Direct APK download */}
-          <a
-            href="https://github.com/harshit-agarwal92/webharmonium/releases/download/v1.0.0/Sargam.apk"
-            download="Sargam.apk"
-            rel="noopener noreferrer"
-            onClick={() => setMenuOpen(false)}
-            className="flex lg:hidden w-full py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] shadow-md active:scale-95 transition-all duration-300 min-h-[42px]"
-          >
-            <Monitor className="w-4 h-4 text-white" />
-            Download APK
-          </a>
+          {/* Show Download APK / Install App ONLY in browser (hidden inside installed APK / TWA / standalone PWA) */}
+          {!isAppInstalled && (
+            <>
+              {/* Android mobile: Direct APK download */}
+              <a
+                href="https://github.com/harshit-agarwal92/webharmonium/releases/download/v1.0.0/Sargam.apk"
+                download="Sargam.apk"
+                rel="noopener noreferrer"
+                onClick={() => setMenuOpen(false)}
+                className="flex lg:hidden w-full py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] shadow-md active:scale-95 transition-all duration-300 min-h-[42px]"
+              >
+                <Monitor className="w-4 h-4 text-white" />
+                Download APK
+              </a>
 
-          {/* Desktop / iOS: Keep PWA Install option intact */}
-          <button
-            onClick={() => { setShowInstallModal(false); triggerInstallModal(); setMenuOpen(false); }}
-            className="hidden lg:flex w-full py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-white/5 to-white/5 hover:from-[#EC4899]/20 hover:to-[#8B5CF6]/20 border border-white/5 hover:border-[#8B5CF6]/40 active:scale-95 transition-all duration-300 min-h-[42px]"
-          >
-            <Monitor className="w-4 h-4 text-[#8B5CF6]" />
-            Install App
-          </button>
+              {/* Desktop / iOS: Keep PWA Install option intact */}
+              <button
+                onClick={() => { setShowInstallModal(false); triggerInstallModal(); setMenuOpen(false); }}
+                className="hidden lg:flex w-full py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-white/5 to-white/5 hover:from-[#EC4899]/20 hover:to-[#8B5CF6]/20 border border-white/5 hover:border-[#8B5CF6]/40 active:scale-95 transition-all duration-300 min-h-[42px]"
+              >
+                <Monitor className="w-4 h-4 text-[#8B5CF6]" />
+                Install App
+              </button>
+            </>
+          )}
 
           {!user ? (
             <button 
