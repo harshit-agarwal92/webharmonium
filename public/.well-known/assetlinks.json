@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.music_sargam.twa",
+        "sha256_cert_fingerprints": ["44:DA:94:72:BC:78:89:BE:41:4E:E4:EF:09:C2:4E:8F:14:2D:DB:11:88:D1:44:F1:D9:86:C0:44:12:3B:3F:54"]
+      }
+    }]

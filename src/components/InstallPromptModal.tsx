@@ -5,6 +5,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
 import { DownloadCloud, X, Smartphone, Share, MoreVertical } from 'lucide-react';
 
+const APK_DOWNLOAD_URL =
+  process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL ||
+  'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/Sargam.apk';
+
 export const OPEN_INSTALL_MODAL_EVENT = 'sargam:open-install';
 
 export function triggerInstallModal() {
@@ -19,11 +23,17 @@ export function InstallPromptModal() {
   const [showFallbackGuide, setShowFallbackGuide] = useState(false);
 
   const isIOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isAndroid = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
 
   // Listen for manual "Install App" button clicks from Sidebar / anywhere
   useEffect(() => {
     const handleManualOpen = async () => {
       if (isAppInstalled) return;
+      if (isAndroid) {
+        setShowFallbackGuide(false);
+        setShowPrompt(true);
+        return;
+      }
       if (deferredPrompt) {
         const installed = await triggerInstall();
         if (!installed) {
@@ -37,7 +47,7 @@ export function InstallPromptModal() {
 
     window.addEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
     return () => window.removeEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
-  }, [deferredPrompt, isAppInstalled, triggerInstall]);
+  }, [deferredPrompt, isAppInstalled, isAndroid, triggerInstall]);
 
   // Subtle auto-prompt once per hour when native prompt is ready on mobile
   useEffect(() => {
@@ -129,7 +139,16 @@ export function InstallPromptModal() {
               ) : null}
 
               <div className="w-full pt-2 flex flex-col gap-2.5">
-                {deferredPrompt && (
+                {isAndroid && (
+                  <a
+                    href={APK_DOWNLOAD_URL}
+                    download="Sargam.apk"
+                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white font-black uppercase tracking-widest text-xs active:scale-95 transition-transform flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <DownloadCloud className="w-4 h-4" /> Download APK
+                  </a>
+                )}
+                {!isAndroid && deferredPrompt && (
                   <button
                     onClick={() => void handleInstallClick()}
                     className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white font-black uppercase tracking-widest text-xs active:scale-95 transition-transform flex items-center justify-center gap-2 cursor-pointer"
@@ -141,7 +160,7 @@ export function InstallPromptModal() {
                   onClick={handleDismiss}
                   className="w-full py-3 rounded-xl border border-white/10 text-white/60 font-bold uppercase tracking-widest text-[10px] hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
                 >
-                  {deferredPrompt ? 'Maybe Later' : 'Got It'}
+                  {isAndroid || deferredPrompt ? 'Maybe Later' : 'Got It'}
                 </button>
               </div>
             </div>
