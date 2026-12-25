@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sargam-cache-v4';
+const CACHE_NAME = 'sargam-cache-v5';
 const STATIC_ASSETS = [
   '/',
   '/music',
@@ -6,11 +6,17 @@ const STATIC_ASSETS = [
   '/manifest.json',
   '/favicon.ico',
   '/default-cover.svg',
+  '/icon-192.png',
+  '/icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
+        STATIC_ASSETS.map((asset) => cache.add(asset).catch(() => null))
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -47,12 +53,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Only cache same-origin static assets & navigation pages
+  // Only handle same-origin static assets & navigation pages
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Network-first for HTML navigations so users always get fresh app shells
+  // Network-first for HTML navigations so users always receive fresh app shells
   if (event.request.headers.get('accept')?.includes('text/html')) {
     event.respondWith(
       fetch(event.request)
@@ -68,7 +74,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets (JS, CSS, icons, SVGs)
+  // Stale-while-revalidate for static assets (JS, CSS, icons, SVGs, screenshots)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)

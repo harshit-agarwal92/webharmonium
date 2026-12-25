@@ -3,12 +3,19 @@
   "name": "Sargam",
   "short_name": "Sargam",
   "description": "Sargam — Modern music streaming platform and virtual web harmonium",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#09060e",
   "theme_color": "#EC4899",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "categories": ["music", "entertainment"],
   "icons": [
     {
@@ -24,7 +31,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icon-maskable.png",
+      "src": "/icon-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
@@ -34,6 +41,45 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile-home.png",
+      "sizes": "720x1280",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Sargam mobile music home screen"
+    },
+    {
+      "src": "/screenshots/desktop-home.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Sargam desktop streaming workspace"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Stream Music",
+      "short_name": "Music",
+      "description": "Open trending songs and playlists",
+      "url": "/music",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Virtual Harmonium",
+      "short_name": "Harmonium",
+      "description": "Play the interactive web harmonium",
+      "url": "/harmonium",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "My Profile",
+      "short_name": "Profile",
+      "description": "View your listening stats and library",
+      "url": "/profile",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

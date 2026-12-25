@@ -54,7 +54,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       const registerSW = () => {
-        navigator.serviceWorker.register('/sw.js')
+        navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
           .then(reg => console.log('Sargam PWA Service Worker registered:', reg.scope))
           .catch(err => console.error('Sargam PWA Service Worker registration failed:', err));
       };
