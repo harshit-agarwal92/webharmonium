@@ -6,8 +6,7 @@ import { useInstallPrompt } from '@/hooks/useInstallPrompt';
 import { DownloadCloud, X, Smartphone, Share, MoreVertical } from 'lucide-react';
 
 const APK_DOWNLOAD_URL =
-  process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL ||
-  'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/Sargam.apk';
+  'https://github.com/harshit-agarwal92/webharmonium/releases/download/v1.0.0/Sargam.apk';
 
 export const OPEN_INSTALL_MODAL_EVENT = 'sargam:open-install';
 
@@ -49,9 +48,9 @@ export function InstallPromptModal() {
     return () => window.removeEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
   }, [deferredPrompt, isAppInstalled, isAndroid, triggerInstall]);
 
-  // Subtle auto-prompt once per hour when native prompt is ready on mobile
+  // Subtle auto-prompt once per hour on desktop/iOS (hide default beforeinstallprompt on Android/mobile)
   useEffect(() => {
-    if (isAppInstalled) return;
+    if (isAppInstalled || isAndroid) return;
     const lastDismissed = localStorage.getItem('sargam_install_dismissed');
     if (lastDismissed && Date.now() - parseInt(lastDismissed, 10) < 60 * 60 * 1000) {
       return;
@@ -65,7 +64,7 @@ export function InstallPromptModal() {
     }, 4500);
 
     return () => window.clearTimeout(timer);
-  }, [deferredPrompt, isAppInstalled, isIOS]);
+  }, [deferredPrompt, isAppInstalled, isAndroid, isIOS]);
 
   const handleDismiss = useCallback(() => {
     setShowPrompt(false);
@@ -143,6 +142,7 @@ export function InstallPromptModal() {
                   <a
                     href={APK_DOWNLOAD_URL}
                     download="Sargam.apk"
+                    rel="noopener noreferrer"
                     className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white font-black uppercase tracking-widest text-xs active:scale-95 transition-transform flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <DownloadCloud className="w-4 h-4" /> Download APK

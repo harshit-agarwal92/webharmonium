@@ -115,11 +115,9 @@ export const Sidebar = React.memo(function Sidebar({
         <div className="space-y-3 sm:space-y-4 pt-6 sm:pt-8">
           {/* Android mobile: Direct APK download */}
           <a
-            href={
-              process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL ||
-              'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/Sargam.apk'
-            }
+            href="https://github.com/harshit-agarwal92/webharmonium/releases/download/v1.0.0/Sargam.apk"
             download="Sargam.apk"
+            rel="noopener noreferrer"
             onClick={() => setMenuOpen(false)}
             className="flex lg:hidden w-full py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] shadow-md active:scale-95 transition-all duration-300 min-h-[42px]"
           >
