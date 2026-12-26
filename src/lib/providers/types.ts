@@ -5,6 +5,7 @@ export interface SongResult {
   album: string;
   image: string;
   url?: string;
+  duration?: number;
   source: string;
 }
 

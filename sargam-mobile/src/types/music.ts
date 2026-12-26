@@ -12,6 +12,7 @@ export interface SargamTrack {
   readonly language?: string;
   readonly playCount?: number;
   readonly trendingScore?: number;
+  readonly isPreview?: boolean;
 }
 
 export interface SearchGroups {
@@ -64,6 +65,15 @@ export interface UserPlaylist {
 }
 
 const NON_DIRECT_AUDIO_HOST_RE = /(?:^|\.)(?:youtube\.com|youtu\.be|music\.youtube\.com|open\.spotify\.com)$/i;
+const DEEZER_PREVIEW_RE = /cdns-preview|dzcdn\.net\/.*preview|\/preview\.mp3/i;
+
+/**
+ * Returns true if a URL is a Deezer 30-second preview clip rather than a full track.
+ */
+export function isDeezerPreviewUrl(url: string): boolean {
+  if (!url) return false;
+  return DEEZER_PREVIEW_RE.test(url);
+}
 
 /**
  * Checks that a URL is a direct HTTP(S) audio candidate and NOT a webpage

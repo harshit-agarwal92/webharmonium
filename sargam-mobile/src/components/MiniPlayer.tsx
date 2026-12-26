@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 import { useProgress } from 'react-native-track-player';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Play, Pause, SkipForward, AlertCircle } from 'lucide-react-native';
@@ -25,6 +26,7 @@ function ProgressBar() {
 }
 
 export function MiniPlayer() {
+  const router = useRouter();
   const {
     currentTrack,
     isPlaying,
@@ -41,29 +43,37 @@ export function MiniPlayer() {
     <View style={styles.wrapper}>
       <ProgressBar />
       <View style={styles.row}>
-        <CoverImage
-          uri={currentTrack?.coverUrl}
-          style={styles.artwork}
-          borderRadius={10}
-        />
+        <Pressable
+          onPress={() => router.push('/player' as Href)}
+          style={({ pressed }) => [styles.trackTapArea, pressed && { opacity: 0.85 }]}
+          accessibilityLabel="Open full-screen player"
+        >
+          <CoverImage
+            uri={currentTrack?.coverUrl}
+            style={styles.artwork}
+            borderRadius={10}
+          />
 
-        <View style={styles.meta}>
-          <Text numberOfLines={1} style={styles.title}>
-            {currentTrack?.title || 'Playback Notice'}
-          </Text>
-          {playbackError ? (
-            <View style={styles.errRow}>
-              <AlertCircle size={12} color="#fca5a5" />
-              <Text numberOfLines={1} style={styles.errorText}>
-                {playbackError}
-              </Text>
-            </View>
-          ) : (
-            <Text numberOfLines={1} style={styles.artist}>
-              {currentTrack?.artist || 'Sargam'}
+          <View style={styles.meta}>
+            <Text numberOfLines={1} style={styles.title}>
+              {currentTrack?.title || 'Playback Notice'}
             </Text>
-          )}
-        </View>
+            {playbackError ? (
+              <View style={styles.errRow}>
+                <AlertCircle size={12} color="#fca5a5" />
+                <Text numberOfLines={1} style={styles.errorText}>
+                  {playbackError}
+                </Text>
+              </View>
+            ) : (
+              <Text numberOfLines={1} style={styles.artist}>
+                {currentTrack?.isPreview
+                  ? `${currentTrack.artist} · 30s preview`
+                  : currentTrack?.artist || 'Sargam'}
+              </Text>
+            )}
+          </View>
+        </Pressable>
 
         <View style={styles.controls}>
           <Pressable
@@ -126,6 +136,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
+    gap: 12,
+  },
+  trackTapArea: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
   artwork: {

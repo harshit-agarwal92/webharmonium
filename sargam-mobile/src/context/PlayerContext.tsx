@@ -151,7 +151,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           forceRefresh: true,
         });
         const retryAddTrack = refreshed.url
-          ? buildAddTrackFromUrl(failingTrack, refreshed.url)
+          ? buildAddTrackFromUrl(failingTrack, refreshed.url, {
+              duration: refreshed.duration,
+              isPreview: refreshed.isPreview,
+            })
           : null;
 
         if (!retryAddTrack) {
@@ -166,6 +169,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
+        const updatedTrack: SargamTrack = Object.freeze({
+          ...failingTrack,
+          duration:
+            refreshed.duration && refreshed.duration > 0
+              ? refreshed.duration
+              : failingTrack.duration,
+          isPreview: Boolean(refreshed.isPreview),
+        });
+        trackByIdRef.current.set(updatedTrack.id, updatedTrack);
+        currentTrackRef.current = updatedTrack;
+        setCurrentTrack(updatedTrack);
         setPlaybackError(null);
         await TrackPlayer.reset();
         await TrackPlayer.add([retryAddTrack]);
@@ -181,7 +195,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               if (nativeItem) resolved.push(nativeItem);
             }
             if (resolved.length > 0 && currentTrackRef.current?.id === failingTrack.id) {
-              await TrackPlayer.add(resolved).catch(() => {});
+              await TrackPlayer.add(resolved).catch(() => { });
             }
           })();
         }
@@ -227,7 +241,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
         const resolution = await resolveNativeStreamWithDetails(track);
         const primaryNative = resolution.url
-          ? buildAddTrackFromUrl(track, resolution.url)
+          ? buildAddTrackFromUrl(track, resolution.url, {
+              duration: resolution.duration,
+              isPreview: resolution.isPreview,
+            })
           : null;
         if (!primaryNative) {
           setPlaybackError(
@@ -241,19 +258,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Build decoupled smart queue (excludes current track + same-base-title variants)
-        const smartCandidates = buildSmartQueue(track, candidatePool, playedHistoryRef.current, 12);
-        const nextQueue = [track, ...smartCandidates];
+        const resolvedTrack: SargamTrack = Object.freeze({
+          ...track,
+          duration:
+            resolution.duration && resolution.duration > 0
+              ? resolution.duration
+              : track.duration,
+          isPreview: Boolean(resolution.isPreview),
+        });
 
-        trackByIdRef.current.set(track.id, track);
+        // Build decoupled smart queue (excludes current track + same-base-title variants)
+        const smartCandidates = buildSmartQueue(resolvedTrack, candidatePool, playedHistoryRef.current, 12);
+        const nextQueue = [resolvedTrack, ...smartCandidates];
+
+        trackByIdRef.current.set(resolvedTrack.id, resolvedTrack);
         for (const c of smartCandidates) {
           trackByIdRef.current.set(c.id, c);
         }
 
-        playedHistoryRef.current.add(track.id);
-        currentTrackRef.current = track;
+        playedHistoryRef.current.add(resolvedTrack.id);
+        currentTrackRef.current = resolvedTrack;
         queueRef.current = nextQueue;
-        setCurrentTrack(track);
+        setCurrentTrack(resolvedTrack);
         setQueue(nextQueue);
         loggedTrackIdRef.current = null;
 
@@ -274,7 +300,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             isAuthorizedRef.current &&
             currentTrackRef.current?.id === track.id
           ) {
-            await TrackPlayer.add(resolved).catch(() => {});
+            await TrackPlayer.add(resolved).catch(() => { });
           }
         })();
       } catch (err) {
@@ -333,7 +359,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     try {
       await TrackPlayer.skipToPrevious();
     } catch {
-      await TrackPlayer.seekTo(0).catch(() => {});
+      await TrackPlayer.seekTo(0).catch(() => { });
     }
   }, [promptForLogin]);
 
@@ -345,7 +371,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         await TrackPlayer.seekTo(Math.max(0, seconds));
-      } catch {}
+      } catch { }
     },
     [promptForLogin]
   );

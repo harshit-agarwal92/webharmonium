@@ -1,0 +1,514 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useProgress } from 'react-native-track-player';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  ChevronDown,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  AlertCircle,
+  ListMusic,
+  ListPlus,
+} from 'lucide-react-native';
+import { usePlayer } from '@/context/PlayerContext';
+import { CoverImage } from '@/components/CoverImage';
+import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
+import { COLORS, RADII, SPACING } from '@/theme/colors';
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function SeekBar({
+  fallbackDuration,
+  onSeek,
+}: {
+  fallbackDuration: number;
+  onSeek: (seconds: number) => void;
+}) {
+  const { position, duration } = useProgress(250);
+  const [barWidth, setBarWidth] = useState(1);
+
+  const effectiveDuration = duration > 0 ? duration : fallbackDuration;
+  const clampedPosition =
+    effectiveDuration > 0 ? Math.min(effectiveDuration, Math.max(0, position)) : 0;
+  const ratio = effectiveDuration > 0 ? clampedPosition / effectiveDuration : 0;
+
+  const handleLayout = (e: LayoutChangeEvent) => {
+    setBarWidth(Math.max(1, e.nativeEvent.layout.width));
+  };
+
+  const handleSeekPress = (e: GestureResponderEvent) => {
+    if (effectiveDuration <= 0) return;
+    const x = Math.min(barWidth, Math.max(0, e.nativeEvent.locationX));
+    onSeek((x / barWidth) * effectiveDuration);
+  };
+
+  return (
+    <View style={styles.seekWrap}>
+      <Pressable
+        onLayout={handleLayout}
+        onPress={handleSeekPress}
+        style={styles.seekTouchArea}
+        accessibilityLabel="Seek playback position"
+      >
+        <View style={styles.seekTrack}>
+          <LinearGradient
+            colors={[COLORS.pink, COLORS.purple, COLORS.cyan]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[styles.seekFill, { width: `${ratio * 100}%` }]}
+          />
+          <View style={[styles.seekThumb, { left: `${ratio * 100}%` }]} />
+        </View>
+      </Pressable>
+      <View style={styles.timeRow}>
+        <Text style={styles.timeText}>{formatTime(clampedPosition)}</Text>
+        <Text style={styles.timeText}>{formatTime(effectiveDuration)}</Text>
+      </View>
+    </View>
+  );
+}
+
+export default function FullScreenPlayer() {
+  const router = useRouter();
+  const {
+    currentTrack,
+    queue,
+    isPlaying,
+    isBuffering,
+    playbackError,
+    playTrack,
+    togglePlayPause,
+    skipNext,
+    skipPrevious,
+    seekTo,
+    clearError,
+  } = usePlayer();
+
+  const [playlistModalVisible, setPlaylistModalVisible] = useState(false);
+
+  const upNext = queue.filter((t) => t.id !== currentTrack?.id);
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <LinearGradient
+        colors={['#241335', COLORS.bg, COLORS.bg]}
+        style={StyleSheet.absoluteFillObject}
+      />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.headerIconBtn}
+          hitSlop={10}
+          accessibilityLabel="Close player"
+        >
+          <ChevronDown size={26} color={COLORS.text} />
+        </Pressable>
+
+        <View style={styles.headerCenter}>
+          <Text style={styles.headerKicker}>NOW PLAYING</Text>
+          <Text numberOfLines={1} style={styles.headerAlbum}>
+            {currentTrack?.album || 'Sargam'}
+          </Text>
+        </View>
+
+        <View style={styles.headerIconBtn} />
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {!currentTrack ? (
+          <View style={styles.emptyState}>
+            <ListMusic size={38} color={COLORS.textDim} />
+            <Text style={styles.emptyTitle}>Nothing playing right now</Text>
+            <Text style={styles.emptySub}>
+              Pick a song from Home, Search, or your Library to start listening.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {/* Artwork */}
+            <View style={styles.artContainer}>
+              <CoverImage
+                uri={currentTrack.coverUrl}
+                style={styles.artwork}
+                borderRadius={24}
+              />
+            </View>
+
+            {/* Title, Artist & Add to Playlist */}
+            <View style={styles.metaRow}>
+              <View style={styles.metaText}>
+                <Text numberOfLines={2} style={styles.title}>
+                  {currentTrack.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.artist}>
+                  {currentTrack.artist}
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={() => setPlaylistModalVisible(true)}
+                style={styles.playlistBtn}
+                hitSlop={8}
+                accessibilityLabel="Add to playlist"
+              >
+                <ListPlus size={22} color={COLORS.text} />
+              </Pressable>
+            </View>
+
+            {currentTrack.isPreview ? (
+              <View style={styles.previewBadge}>
+                <Text style={styles.previewBadgeText}>
+                  30s Preview · Full track unavailable from JioSaavn
+                </Text>
+              </View>
+            ) : null}
+
+            {playbackError ? (
+              <View style={styles.errorBox}>
+                <AlertCircle size={14} color="#fca5a5" />
+                <Text style={styles.errorText}>{playbackError}</Text>
+              </View>
+            ) : null}
+
+            {/* Seekable progress bar */}
+            <SeekBar
+              fallbackDuration={currentTrack.duration}
+              onSeek={(sec) => void seekTo(sec)}
+            />
+
+            {/* Primary controls */}
+            <View style={styles.controlsRow}>
+              <Pressable
+                onPress={() => {
+                  clearError();
+                  void skipPrevious();
+                }}
+                style={styles.secondaryBtn}
+                hitSlop={10}
+                accessibilityLabel="Previous track"
+              >
+                <SkipBack size={28} color={COLORS.text} fill={COLORS.text} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  if (playbackError) clearError();
+                  void togglePlayPause();
+                }}
+                style={({ pressed }) => [
+                  styles.playBtn,
+                  pressed && { transform: [{ scale: 0.96 }] },
+                ]}
+                accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isBuffering ? (
+                  <ActivityIndicator size="large" color="#fff" />
+                ) : isPlaying ? (
+                  <Pause size={30} color="#fff" fill="#fff" />
+                ) : (
+                  <Play size={30} color="#fff" fill="#fff" style={{ marginLeft: 3 }} />
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  clearError();
+                  void skipNext();
+                }}
+                style={styles.secondaryBtn}
+                hitSlop={10}
+                accessibilityLabel="Next track"
+              >
+                <SkipForward size={28} color={COLORS.text} fill={COLORS.text} />
+              </Pressable>
+            </View>
+
+            {/* Queue / Up Next */}
+            <View style={styles.queueSection}>
+              <View style={styles.queueHeader}>
+                <ListMusic size={17} color={COLORS.pink} />
+                <Text style={styles.queueTitle}>Up Next ({upNext.length})</Text>
+              </View>
+
+              {upNext.length === 0 ? (
+                <Text style={styles.queueEmpty}>
+                  No upcoming tracks in the queue yet.
+                </Text>
+              ) : (
+                upNext.map((item) => (
+                  <Pressable
+                    key={`q-${item.id}`}
+                    onPress={() => void playTrack(item, queue)}
+                    style={({ pressed }) => [
+                      styles.queueRow,
+                      pressed && { opacity: 0.8 },
+                    ]}
+                  >
+                    <CoverImage
+                      uri={item.coverUrl}
+                      style={styles.queueArt}
+                      borderRadius={10}
+                    />
+                    <View style={styles.queueMeta}>
+                      <Text numberOfLines={1} style={styles.queueTrackTitle}>
+                        {item.title}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.queueTrackArtist}>
+                        {item.artist}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))
+              )}
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      <PlaylistPickerModal
+        visible={playlistModalVisible}
+        track={currentTrack}
+        onClose={() => setPlaylistModalVisible(false)}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: COLORS.bg },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: SPACING.sm,
+  },
+  headerKicker: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  headerAlbum: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  scroll: { flex: 1 },
+  content: {
+    paddingHorizontal: SPACING.xl,
+    paddingBottom: 40,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 100,
+    gap: 10,
+  },
+  emptyTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  emptySub: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  artContainer: {
+    alignItems: 'center',
+    marginTop: SPACING.md,
+    marginBottom: SPACING.xxl,
+  },
+  artwork: {
+    width: 280,
+    height: 280,
+    maxWidth: '100%',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  metaText: { flex: 1, minWidth: 0 },
+  playlistBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: {
+    color: COLORS.text,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  artist: {
+    color: COLORS.textMuted,
+    fontSize: 15,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  previewBadge: {
+    alignSelf: 'flex-start',
+    marginTop: SPACING.sm,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  previewBadgeText: {
+    color: '#fcd34d',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    marginTop: SPACING.md,
+  },
+  errorText: { color: '#fca5a5', fontSize: 12, flex: 1 },
+  seekWrap: {
+    marginTop: SPACING.xl,
+  },
+  seekTouchArea: {
+    paddingVertical: 12,
+  },
+  seekTrack: {
+    height: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  seekFill: {
+    height: '100%',
+    borderRadius: RADII.pill,
+  },
+  seekThumb: {
+    position: 'absolute',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#fff',
+    marginLeft: -7,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  timeText: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 32,
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.xxl,
+  },
+  secondaryBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playBtn: {
+    width: 72,
+    height: 72,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.pink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  queueSection: {
+    marginTop: SPACING.md,
+    paddingTop: SPACING.lg,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  queueHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: SPACING.md,
+  },
+  queueTitle: {
+    color: COLORS.text,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  queueEmpty: {
+    color: COLORS.textDim,
+    fontSize: 12,
+    paddingVertical: SPACING.sm,
+  },
+  queueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: RADII.lg,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 8,
+  },
+  queueArt: { width: 44, height: 44 },
+  queueMeta: { flex: 1, minWidth: 0 },
+  queueTrackTitle: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
+  queueTrackArtist: { color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
+});

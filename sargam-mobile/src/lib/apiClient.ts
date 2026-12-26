@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import {
   dedupeTracks,
+  isDeezerPreviewUrl,
   normalizeAudioUrl,
   normalizeTrack,
   type FeaturedSection,
@@ -95,12 +96,18 @@ export async function searchSongs(query: string, signal?: AbortSignal): Promise<
 export interface StreamResolutionResult {
   url: string | null;
   source?: 'cached' | 'saavn' | 'deezer';
+  isPreview?: boolean;
+  duration?: number;
   error?: string;
 }
 
 /**
- * Resolves a direct native-playable stream URL (MP4/M4A/MP3) from JioSaavn first,
- * then Deezer for ExoPlayer background playback (NO WebView / NO YouTube extraction).
+ * Resolves a direct native-playable full-length stream URL (MP4/M4A/MP3) from JioSaavn first,
+ * and only falls back to Deezer's 30-second preview as a clearly marked last resort
+ * (NO WebView / NO YouTube extraction).
+ *
+ * When a track originates from Deezer (or has a Deezer preview URL), it is NEVER treated
+ * as a full cached song — we always attempt to resolve a full-length JioSaavn match first.
  * When forceRefresh is true, skips track.audioUrl and re-queries the resolvers.
  */
 export async function resolveNativeStreamWithDetails(
@@ -108,40 +115,72 @@ export async function resolveNativeStreamWithDetails(
   options?: { forceRefresh?: boolean }
 ): Promise<StreamResolutionResult> {
   const forceRefresh = Boolean(options?.forceRefresh);
+  const cachedUrl = normalizeAudioUrl(track.audioUrl || '');
+  const cachedIsDeezerPreview =
+    track.source === 'deezer' || isDeezerPreviewUrl(cachedUrl);
 
-  if (!forceRefresh) {
-    const cachedUrl = normalizeAudioUrl(track.audioUrl || '');
-    if (cachedUrl) {
-      return { url: cachedUrl, source: 'cached' };
-    }
+  if (!forceRefresh && cachedUrl && !cachedIsDeezerPreview) {
+    return {
+      url: cachedUrl,
+      source: 'cached',
+      isPreview: Boolean(track.isPreview),
+      duration: track.duration > 0 ? track.duration : undefined,
+    };
   }
 
   const failures: string[] = [];
 
   try {
-    const saavn = await fetchJson<{ url?: string }>(
-      `/api/stream/saavn?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&id=${encodeURIComponent(track.id)}`
+    const idParam =
+      track.source === 'deezer' ? '' : `&id=${encodeURIComponent(track.id)}`;
+    const saavn = await fetchJson<{
+      url?: string;
+      track?: { duration?: number | string };
+    }>(
+      `/api/stream/saavn?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}${idParam}`
     );
     const saavnUrl = normalizeAudioUrl(saavn?.url || '');
     if (saavnUrl) {
-      return { url: saavnUrl, source: 'saavn' };
+      const saavnDuration = Number(saavn?.track?.duration || 0) || undefined;
+      return {
+        url: saavnUrl,
+        source: 'saavn',
+        isPreview: false,
+        duration: saavnDuration,
+      };
     }
-    failures.push('JioSaavn returned no valid audio URL');
+    failures.push('JioSaavn returned no valid full-track audio URL');
   } catch (err) {
     failures.push(`JioSaavn: ${err instanceof Error ? err.message : 'failed'}`);
   }
 
+  // Last-resort fallback: clearly identified 30-second Deezer preview clip
   try {
     const deezer = await fetchJson<{ url?: string }>(
       `/api/stream/deezer?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`
     );
     const deezerUrl = normalizeAudioUrl(deezer?.url || '');
     if (deezerUrl) {
-      return { url: deezerUrl, source: 'deezer' };
+      return {
+        url: deezerUrl,
+        source: 'deezer',
+        isPreview: true,
+        duration: 30,
+      };
     }
-    failures.push('Deezer returned no valid audio URL');
+    failures.push('Deezer returned no valid preview URL');
   } catch (err) {
     failures.push(`Deezer: ${err instanceof Error ? err.message : 'failed'}`);
+  }
+
+  // If Deezer resolver failed and the track already carried a Deezer preview URL, use it only as a marked preview
+  if (!forceRefresh && cachedUrl && cachedIsDeezerPreview) {
+    return {
+      url: cachedUrl,
+      source: 'deezer',
+      isPreview: true,
+      duration: 30,
+    };
   }
 
   const errorMessage = failures.join('; ') || 'No playable stream found';
@@ -206,6 +245,90 @@ export async function fetchMyPlaylists(idToken: string): Promise<UserPlaylist[]>
       ? pl.songs.map((s) => normalizeTrack(s)).filter((s): s is SargamTrack => s !== null)
       : [],
   }));
+}
+
+export async function createPlaylist(
+  idToken: string,
+  input: { name: string; description?: string; cover_url?: string }
+): Promise<UserPlaylist> {
+  const res = await fetchJson<{
+    success: boolean;
+    data?: {
+      id: string;
+      user_id?: string | null;
+      name: string;
+      description?: string | null;
+      cover_url?: string | null;
+      is_curated?: boolean;
+      songs?: Array<Record<string, unknown>>;
+    };
+  }>('/api/admin', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({
+      action: 'create-playlist',
+      name: input.name.trim(),
+      description: input.description?.trim() || undefined,
+      cover_url: input.cover_url?.trim() || undefined,
+    }),
+  });
+
+  if (!res.data?.id) {
+    throw new Error('Could not create playlist.');
+  }
+
+  return {
+    id: res.data.id,
+    user_id: res.data.user_id,
+    name: res.data.name,
+    description: res.data.description,
+    cover_url: res.data.cover_url,
+    is_curated: Boolean(res.data.is_curated),
+    songs: Array.isArray(res.data.songs)
+      ? res.data.songs.map((s) => normalizeTrack(s)).filter((s): s is SargamTrack => s !== null)
+      : [],
+  };
+}
+
+export interface AddTrackResult {
+  success: boolean;
+  duplicate: boolean;
+  message?: string;
+}
+
+export async function addTrackToPlaylist(
+  idToken: string,
+  playlistId: string,
+  track: SargamTrack
+): Promise<AddTrackResult> {
+  const res = await fetchJson<{
+    success: boolean;
+    duplicate?: boolean;
+    message?: string;
+  }>('/api/admin', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({
+      action: 'add-playlist-track',
+      playlistId,
+      song: {
+        id: track.id,
+        title: track.title,
+        name: track.title,
+        artist: track.artist,
+        coverUrl: track.coverUrl,
+        image: track.coverUrl,
+        audioUrl: track.audioUrl,
+        url: track.audioUrl,
+      },
+    }),
+  });
+
+  return {
+    success: Boolean(res.success),
+    duplicate: Boolean(res.duplicate),
+    message: res.message,
+  };
 }
 
 export async function logPlayToBackend(

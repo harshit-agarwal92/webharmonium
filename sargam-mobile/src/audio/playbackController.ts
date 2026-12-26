@@ -4,7 +4,7 @@ import TrackPlayer, {
   RepeatMode,
   type AddTrack,
 } from 'react-native-track-player';
-import { resolveNativeStreamUrl } from '@/lib/apiClient';
+import { resolveNativeStreamWithDetails } from '@/lib/apiClient';
 import { normalizeAudioUrl, type SargamTrack } from '@/types/music';
 
 let setupPromise: Promise<void> | null = null;
@@ -30,10 +30,10 @@ export async function stopAndClearPlayback(): Promise<void> {
   if (!setupPromise) return;
   try {
     await TrackPlayer.stop();
-  } catch {}
+  } catch { }
   try {
     await TrackPlayer.reset();
-  } catch {}
+  } catch { }
 }
 
 /**
@@ -110,18 +110,29 @@ export function buildStreamHeaders(url: string): Record<string, string> | undefi
  * Builds an AddTrack object from an already-resolved direct HTTP(S) audio URL,
  * upgrading http:// to https:// and attaching JioSaavn/Jio CDN headers when needed.
  */
-export function buildAddTrackFromUrl(track: SargamTrack, rawUrl: string): AddTrack | null {
+export function buildAddTrackFromUrl(
+  track: SargamTrack,
+  rawUrl: string,
+  meta?: { duration?: number; isPreview?: boolean }
+): AddTrack | null {
   const safeUrl = normalizeAudioUrl(rawUrl);
   if (!safeUrl) return null;
+
+  const resolvedDuration =
+    meta?.duration && meta.duration > 0
+      ? meta.duration
+      : track.duration > 0
+        ? track.duration
+        : undefined;
 
   return {
     id: track.id,
     url: safeUrl,
     title: track.title,
-    artist: track.artist,
+    artist: meta?.isPreview ? `${track.artist} · 30s preview` : track.artist,
     album: track.album || 'Sargam',
     artwork: track.coverUrl || undefined,
-    duration: track.duration > 0 ? track.duration : undefined,
+    duration: resolvedDuration,
     headers: buildStreamHeaders(safeUrl),
   };
 }
@@ -135,7 +146,10 @@ export async function toNativeAddTrack(
   options?: { forceRefresh?: boolean }
 ): Promise<AddTrack | null> {
   if (!playbackAuthorized) return null;
-  const directUrl = await resolveNativeStreamUrl(track, options);
-  if (!directUrl) return null;
-  return buildAddTrackFromUrl(track, directUrl);
+  const result = await resolveNativeStreamWithDetails(track, options);
+  if (!result.url) return null;
+  return buildAddTrackFromUrl(track, result.url, {
+    duration: result.duration,
+    isPreview: result.isPreview,
+  });
 }

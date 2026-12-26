@@ -28,9 +28,9 @@ export async function searchSaavn(query: string, limit: number = 50, page: numbe
       let bestAudioUrl = '';
 
       if (Array.isArray(downloadArr) && downloadArr.length > 0) {
-        const bestAudioObj = downloadArr.find((u: any) => u.quality === '320kbps') 
+        const bestAudioObj = downloadArr.find((u: any) => u.quality === '320kbps')
           || downloadArr.find((u: any) => u.quality === '160kbps')
-          || downloadArr[downloadArr.length - 1] 
+          || downloadArr[downloadArr.length - 1]
           || downloadArr[0];
         bestAudioUrl = bestAudioObj?.link || bestAudioObj?.url || (typeof bestAudioObj === 'string' ? bestAudioObj : '');
       } else if (typeof downloadArr === 'string') {
@@ -43,9 +43,9 @@ export async function searchSaavn(query: string, limit: number = 50, page: numbe
       const imageArr = item.image;
       let bestImageUrl = '';
       if (Array.isArray(imageArr) && imageArr.length > 0) {
-        const bestImgObj = imageArr.find((i: any) => i.quality === '500x500') 
+        const bestImgObj = imageArr.find((i: any) => i.quality === '500x500')
           || imageArr.find((i: any) => i.quality === '150x150')
-          || imageArr[imageArr.length - 1] 
+          || imageArr[imageArr.length - 1]
           || imageArr[0];
         bestImageUrl = bestImgObj?.link || bestImgObj?.url || (typeof bestImgObj === 'string' ? bestImgObj : '');
       } else if (typeof imageArr === 'string') {
@@ -76,6 +76,7 @@ export async function searchSaavn(query: string, limit: number = 50, page: numbe
         album: typeof item.album === 'object' ? (item.album?.name || 'Single') : (item.album || 'Single'),
         image: bestImageUrl,
         url: bestAudioUrl,
+        duration: Number(item.duration) || 0,
         source: 'saavn'
       };
 
