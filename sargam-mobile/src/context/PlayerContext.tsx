@@ -615,7 +615,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         await syncNativeUpcomingQueue(upcoming);
       }
     },
-    [promptForLogin, syncNativeUpcomingQueue]
+    [promptForLogin, syncNativeUpcomingQueue]a
   );
 
   const moveQueueItem = useCallback(
