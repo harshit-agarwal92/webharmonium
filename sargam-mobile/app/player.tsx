@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Modal,
   View,
   Text,
   Pressable,
@@ -19,14 +20,31 @@ import {
   Pause,
   SkipBack,
   SkipForward,
+  Shuffle,
+  Repeat,
+  Repeat1,
+  Moon,
+  Check,
+  X,
   AlertCircle,
   ListMusic,
   ListPlus,
 } from 'lucide-react-native';
-import { usePlayer } from '@/context/PlayerContext';
+import {
+  usePlayer,
+  type SleepTimerOption,
+} from '@/context/PlayerContext';
 import { CoverImage } from '@/components/CoverImage';
 import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
 import { COLORS, RADII, SPACING } from '@/theme/colors';
+
+const SLEEP_OPTIONS: Array<{ value: SleepTimerOption; label: string }> = [
+  { value: 'off', label: 'Off' },
+  { value: '15', label: '15 minutes' },
+  { value: '30', label: '30 minutes' },
+  { value: '60', label: '60 minutes' },
+  { value: 'end-of-track', label: 'End of current track' },
+];
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
@@ -95,17 +113,33 @@ export default function FullScreenPlayer() {
     isPlaying,
     isBuffering,
     playbackError,
+    isShuffle,
+    repeatMode,
+    sleepTimer,
+    sleepTimerRemainingSec,
     playTrack,
     togglePlayPause,
     skipNext,
     skipPrevious,
     seekTo,
+    toggleShuffle,
+    cycleRepeatMode,
+    setSleepTimerOption,
     clearError,
   } = usePlayer();
 
   const [playlistModalVisible, setPlaylistModalVisible] = useState(false);
+  const [sleepModalVisible, setSleepModalVisible] = useState(false);
 
   const upNext = queue.filter((t) => t.id !== currentTrack?.id);
+  const repeatLabel =
+    repeatMode === 'track' ? 'Repeat: Track' : repeatMode === 'queue' ? 'Repeat: Queue' : 'Repeat: Off';
+  const sleepLabel =
+    sleepTimer === 'end-of-track'
+      ? 'End of track'
+      : sleepTimer !== 'off' && sleepTimerRemainingSec !== null
+        ? formatTime(sleepTimerRemainingSec)
+        : 'Sleep timer';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -204,6 +238,15 @@ export default function FullScreenPlayer() {
             {/* Primary controls */}
             <View style={styles.controlsRow}>
               <Pressable
+                onPress={() => void toggleShuffle()}
+                style={[styles.modeBtn, isShuffle && styles.modeBtnActive]}
+                hitSlop={8}
+                accessibilityLabel={isShuffle ? 'Disable shuffle' : 'Enable shuffle'}
+              >
+                <Shuffle size={20} color={isShuffle ? COLORS.pink : COLORS.textMuted} />
+              </Pressable>
+
+              <Pressable
                 onPress={() => {
                   clearError();
                   void skipPrevious();
@@ -212,7 +255,7 @@ export default function FullScreenPlayer() {
                 hitSlop={10}
                 accessibilityLabel="Previous track"
               >
-                <SkipBack size={28} color={COLORS.text} fill={COLORS.text} />
+                <SkipBack size={26} color={COLORS.text} fill={COLORS.text} />
               </Pressable>
 
               <Pressable
@@ -244,7 +287,67 @@ export default function FullScreenPlayer() {
                 hitSlop={10}
                 accessibilityLabel="Next track"
               >
-                <SkipForward size={28} color={COLORS.text} fill={COLORS.text} />
+                <SkipForward size={26} color={COLORS.text} fill={COLORS.text} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => void cycleRepeatMode()}
+                style={[styles.modeBtn, repeatMode !== 'off' && styles.modeBtnActive]}
+                hitSlop={8}
+                accessibilityLabel={repeatLabel}
+              >
+                {repeatMode === 'track' ? (
+                  <Repeat1 size={20} color={COLORS.pink} />
+                ) : (
+                  <Repeat
+                    size={20}
+                    color={repeatMode === 'queue' ? COLORS.pink : COLORS.textMuted}
+                  />
+                )}
+              </Pressable>
+            </View>
+
+            {/* Secondary action pills: Repeat Mode & Sleep Timer */}
+            <View style={styles.utilRow}>
+              <Pressable
+                onPress={() => void cycleRepeatMode()}
+                style={[styles.utilPill, repeatMode !== 'off' && styles.utilPillActive]}
+              >
+                {repeatMode === 'track' ? (
+                  <Repeat1 size={14} color={COLORS.pink} />
+                ) : (
+                  <Repeat
+                    size={14}
+                    color={repeatMode === 'queue' ? COLORS.pink : COLORS.textMuted}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.utilPillText,
+                    repeatMode !== 'off' && { color: COLORS.pink },
+                  ]}
+                >
+                  {repeatLabel}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setSleepModalVisible(true)}
+                style={[styles.utilPill, sleepTimer !== 'off' && styles.utilPillActive]}
+                accessibilityLabel="Open sleep timer"
+              >
+                <Moon
+                  size={14}
+                  color={sleepTimer !== 'off' ? COLORS.pink : COLORS.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.utilPillText,
+                    sleepTimer !== 'off' && { color: COLORS.pink },
+                  ]}
+                >
+                  {sleepLabel}
+                </Text>
               </Pressable>
             </View>
 
@@ -295,6 +398,60 @@ export default function FullScreenPlayer() {
         track={currentTrack}
         onClose={() => setPlaylistModalVisible(false)}
       />
+
+      {/* Sleep Timer Modal */}
+      <Modal
+        visible={sleepModalVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setSleepModalVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setSleepModalVisible(false)}
+        >
+          <Pressable style={styles.sleepSheet} onPress={() => {}}>
+            <View style={styles.sleepHeader}>
+              <View style={styles.sleepHeaderLeft}>
+                <Moon size={18} color={COLORS.pink} />
+                <Text style={styles.sleepTitle}>Sleep Timer</Text>
+              </View>
+              <Pressable
+                onPress={() => setSleepModalVisible(false)}
+                hitSlop={10}
+                accessibilityLabel="Close sleep timer"
+              >
+                <X size={20} color={COLORS.textMuted} />
+              </Pressable>
+            </View>
+
+            {SLEEP_OPTIONS.map((opt) => {
+              const selected = sleepTimer === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  onPress={() => {
+                    setSleepTimerOption(opt.value);
+                    setSleepModalVisible(false);
+                  }}
+                  style={[styles.sleepOption, selected && styles.sleepOptionActive]}
+                >
+                  <Text
+                    style={[
+                      styles.sleepOptionText,
+                      selected && { color: COLORS.pink, fontWeight: '800' },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                  {selected ? <Check size={18} color={COLORS.pink} /> : null}
+                </Pressable>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -453,14 +610,24 @@ const styles = StyleSheet.create({
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 32,
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.xs,
     marginTop: SPACING.lg,
-    marginBottom: SPACING.xxl,
+    marginBottom: SPACING.md,
+  },
+  modeBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeBtnActive: {
+    backgroundColor: 'rgba(236, 72, 153, 0.16)',
   },
   secondaryBtn: {
-    width: 52,
-    height: 52,
+    width: 48,
+    height: 48,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -472,6 +639,86 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.pink,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  utilRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginBottom: SPACING.xl,
+  },
+  utilPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  utilPillActive: {
+    backgroundColor: 'rgba(236, 72, 153, 0.14)',
+    borderColor: 'rgba(236, 72, 153, 0.4)',
+  },
+  utilPillText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(9, 6, 14, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.xl,
+  },
+  sleepSheet: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    padding: SPACING.xl,
+  },
+  sleepHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+  },
+  sleepHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sleepTitle: {
+    color: COLORS.text,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  sleepOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 8,
+  },
+  sleepOptionActive: {
+    backgroundColor: 'rgba(236, 72, 153, 0.12)',
+    borderColor: 'rgba(236, 72, 153, 0.4)',
+  },
+  sleepOptionText: {
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '600',
   },
   queueSection: {
     marginTop: SPACING.md,
