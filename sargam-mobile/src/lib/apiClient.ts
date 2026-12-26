@@ -331,6 +331,87 @@ export async function addTrackToPlaylist(
   };
 }
 
+export async function updatePlaylist(
+  idToken: string,
+  playlistId: string,
+  input: { name: string; description?: string | null }
+): Promise<{ id: string; name: string; description?: string | null }> {
+  const res = await fetchJson<{
+    success: boolean;
+    data?: { id: string; name: string; description?: string | null };
+  }>('/api/admin', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({
+      action: 'update-playlist',
+      playlistId,
+      name: input.name.trim(),
+      ...('description' in input ? { description: input.description } : {}),
+    }),
+  });
+
+  if (!res.data?.id) {
+    throw new Error('Could not update playlist.');
+  }
+  return res.data;
+}
+
+export async function deletePlaylist(
+  idToken: string,
+  playlistId: string
+): Promise<boolean> {
+  const res = await fetchJson<{ success: boolean }>('/api/admin', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({
+      action: 'delete-playlist',
+      playlistId,
+    }),
+  });
+  return Boolean(res.success);
+}
+
+export async function removeTrackFromPlaylist(
+  idToken: string,
+  playlistId: string,
+  songId: string
+): Promise<boolean> {
+  const res = await fetchJson<{ success: boolean }>('/api/admin', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({
+      action: 'remove-playlist-track',
+      playlistId,
+      songId,
+    }),
+  });
+  return Boolean(res.success);
+}
+
+export async function setFavorite(
+  idToken: string,
+  track: SargamTrack,
+  favorite: boolean
+): Promise<boolean> {
+  const res = await fetchJson<{ success: boolean }>('/api/admin', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({
+      action: 'set-favorite',
+      songId: track.id,
+      favorite,
+      song: {
+        id: track.id,
+        name: track.title,
+        artist: track.artist,
+        image: track.coverUrl,
+        url: track.audioUrl,
+      },
+    }),
+  });
+  return Boolean(res.success);
+}
+
 export async function logPlayToBackend(
   idToken: string,
   track: SargamTrack,

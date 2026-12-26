@@ -16,6 +16,7 @@ import { useProgress } from 'react-native-track-player';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ChevronDown,
+  ChevronUp,
   Play,
   Pause,
   SkipBack,
@@ -26,6 +27,9 @@ import {
   Moon,
   Check,
   X,
+  Trash2,
+  ListStart,
+  Heart,
   AlertCircle,
   ListMusic,
   ListPlus,
@@ -34,6 +38,7 @@ import {
   usePlayer,
   type SleepTimerOption,
 } from '@/context/PlayerContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { CoverImage } from '@/components/CoverImage';
 import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
 import { COLORS, RADII, SPACING } from '@/theme/colors';
@@ -125,11 +130,18 @@ export default function FullScreenPlayer() {
     toggleShuffle,
     cycleRepeatMode,
     setSleepTimerOption,
+    removeFromQueue,
+    moveQueueItem,
+    clearUpcomingQueue,
+    playNext,
     clearError,
   } = usePlayer();
 
+  const { isFavorite, toggleFavorite } = useFavorites();
   const [playlistModalVisible, setPlaylistModalVisible] = useState(false);
   const [sleepModalVisible, setSleepModalVisible] = useState(false);
+
+  const liked = isFavorite(currentTrack?.id);
 
   const upNext = queue.filter((t) => t.id !== currentTrack?.id);
   const repeatLabel =
@@ -204,14 +216,29 @@ export default function FullScreenPlayer() {
                 </Text>
               </View>
 
-              <Pressable
-                onPress={() => setPlaylistModalVisible(true)}
-                style={styles.playlistBtn}
-                hitSlop={8}
-                accessibilityLabel="Add to playlist"
-              >
-                <ListPlus size={22} color={COLORS.text} />
-              </Pressable>
+              <View style={styles.metaActions}>
+                <Pressable
+                  onPress={() => void toggleFavorite(currentTrack)}
+                  style={styles.playlistBtn}
+                  hitSlop={8}
+                  accessibilityLabel={liked ? 'Unlike song' : 'Like song'}
+                >
+                  <Heart
+                    size={20}
+                    color={liked ? COLORS.pink : COLORS.text}
+                    fill={liked ? COLORS.pink : 'transparent'}
+                  />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setPlaylistModalVisible(true)}
+                  style={styles.playlistBtn}
+                  hitSlop={8}
+                  accessibilityLabel="Add to playlist"
+                >
+                  <ListPlus size={22} color={COLORS.text} />
+                </Pressable>
+              </View>
             </View>
 
             {currentTrack.isPreview ? (
@@ -354,8 +381,22 @@ export default function FullScreenPlayer() {
             {/* Queue / Up Next */}
             <View style={styles.queueSection}>
               <View style={styles.queueHeader}>
-                <ListMusic size={17} color={COLORS.pink} />
-                <Text style={styles.queueTitle}>Up Next ({upNext.length})</Text>
+                <View style={styles.queueHeaderLeft}>
+                  <ListMusic size={17} color={COLORS.pink} />
+                  <Text style={styles.queueTitle}>Up Next ({upNext.length})</Text>
+                </View>
+
+                {upNext.length > 0 ? (
+                  <Pressable
+                    onPress={() => void clearUpcomingQueue()}
+                    style={styles.clearQueueBtn}
+                    hitSlop={8}
+                    accessibilityLabel="Clear upcoming queue"
+                  >
+                    <Trash2 size={13} color="#fca5a5" />
+                    <Text style={styles.clearQueueText}>Clear</Text>
+                  </Pressable>
+                ) : null}
               </View>
 
               {upNext.length === 0 ? (
@@ -363,29 +404,75 @@ export default function FullScreenPlayer() {
                   No upcoming tracks in the queue yet.
                 </Text>
               ) : (
-                upNext.map((item) => (
-                  <Pressable
-                    key={`q-${item.id}`}
-                    onPress={() => void playTrack(item, queue)}
-                    style={({ pressed }) => [
-                      styles.queueRow,
-                      pressed && { opacity: 0.8 },
-                    ]}
-                  >
-                    <CoverImage
-                      uri={item.coverUrl}
-                      style={styles.queueArt}
-                      borderRadius={10}
-                    />
-                    <View style={styles.queueMeta}>
-                      <Text numberOfLines={1} style={styles.queueTrackTitle}>
-                        {item.title}
-                      </Text>
-                      <Text numberOfLines={1} style={styles.queueTrackArtist}>
-                        {item.artist}
-                      </Text>
+                upNext.map((item, idx) => (
+                  <View key={`q-${item.id}`} style={styles.queueRow}>
+                    <Pressable
+                      onPress={() => void playTrack(item, queue)}
+                      style={({ pressed }) => [
+                        styles.queueTapArea,
+                        pressed && { opacity: 0.8 },
+                      ]}
+                    >
+                      <CoverImage
+                        uri={item.coverUrl}
+                        style={styles.queueArt}
+                        borderRadius={10}
+                      />
+                      <View style={styles.queueMeta}>
+                        <Text numberOfLines={1} style={styles.queueTrackTitle}>
+                          {item.title}
+                        </Text>
+                        <Text numberOfLines={1} style={styles.queueTrackArtist}>
+                          {item.artist}
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    <View style={styles.queueActions}>
+                      {idx > 0 ? (
+                        <Pressable
+                          onPress={() => void playNext(item)}
+                          style={styles.qActionBtn}
+                          hitSlop={6}
+                          accessibilityLabel={`Play ${item.title} next`}
+                        >
+                          <ListStart size={15} color={COLORS.cyan} />
+                        </Pressable>
+                      ) : null}
+
+                      <Pressable
+                        onPress={() => void moveQueueItem(item.id, 'up')}
+                        disabled={idx === 0}
+                        style={[styles.qActionBtn, idx === 0 && { opacity: 0.25 }]}
+                        hitSlop={6}
+                        accessibilityLabel={`Move ${item.title} up`}
+                      >
+                        <ChevronUp size={16} color={COLORS.textMuted} />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => void moveQueueItem(item.id, 'down')}
+                        disabled={idx === upNext.length - 1}
+                        style={[
+                          styles.qActionBtn,
+                          idx === upNext.length - 1 && { opacity: 0.25 },
+                        ]}
+                        hitSlop={6}
+                        accessibilityLabel={`Move ${item.title} down`}
+                      >
+                        <ChevronDown size={16} color={COLORS.textMuted} />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => void removeFromQueue(item.id)}
+                        style={styles.qActionBtn}
+                        hitSlop={6}
+                        accessibilityLabel={`Remove ${item.title} from queue`}
+                      >
+                        <Trash2 size={15} color="#fca5a5" />
+                      </Pressable>
                     </View>
-                  </Pressable>
+                  </View>
                 ))
               )}
             </View>
@@ -523,6 +610,11 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   metaText: { flex: 1, minWidth: 0 },
+  metaActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   playlistBtn: {
     width: 42,
     height: 42,
@@ -729,8 +821,29 @@ const styles = StyleSheet.create({
   queueHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
     marginBottom: SPACING.md,
+  },
+  queueHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  clearQueueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+  },
+  clearQueueText: {
+    color: '#fca5a5',
+    fontSize: 11,
+    fontWeight: '700',
   },
   queueTitle: {
     color: COLORS.text,
@@ -745,14 +858,33 @@ const styles = StyleSheet.create({
   queueRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 9,
+    gap: 8,
+    paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: RADII.lg,
     backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
     marginBottom: 8,
+  },
+  queueTapArea: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  queueActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  qActionBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   queueArt: { width: 44, height: 44 },
   queueMeta: { flex: 1, minWidth: 0 },

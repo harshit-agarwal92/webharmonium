@@ -10,8 +10,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
-import { Search, X, Play, Pause } from 'lucide-react-native';
+import { Search, X, Play, Pause, Heart } from 'lucide-react-native';
 import { searchSongs } from '@/lib/apiClient';
+import { useFavorites } from '@/context/FavoritesContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { CoverImage } from '@/components/CoverImage';
 import { COLORS, RADII } from '@/theme/colors';
@@ -20,6 +21,7 @@ import type { SargamTrack } from '@/types/music';
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const { currentTrack, isPlaying, playTrack } = usePlayer();
+  const { isFavorite, toggleFavorite } = useFavorites();
 
   const [query, setQuery] = useState(typeof params.q === 'string' ? params.q : '');
   const [results, setResults] = useState<SargamTrack[]>([]);
@@ -121,33 +123,52 @@ export default function SearchScreen() {
             }
             renderItem={({ item }) => {
               const active = currentTrack?.id === item.id;
+              const liked = isFavorite(item.id);
               return (
-                <Pressable
-                  onPress={() => void playTrack(item, results)}
-                  style={({ pressed }) => [
-                    styles.row,
-                    active && styles.rowActive,
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <CoverImage uri={item.coverUrl} style={styles.art} borderRadius={10} />
-                  <View style={styles.meta}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.title, active && { color: COLORS.pink }]}
-                    >
-                      {item.title}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.artist}>
-                      {item.artist}
-                    </Text>
-                  </View>
-                  {active && isPlaying ? (
-                    <Pause size={18} color={COLORS.pink} fill={COLORS.pink} />
-                  ) : (
-                    <Play size={18} color="rgba(255,255,255,0.65)" fill="rgba(255,255,255,0.65)" />
-                  )}
-                </Pressable>
+                <View style={[styles.row, active && styles.rowActive]}>
+                  <Pressable
+                    onPress={() => void playTrack(item, results)}
+                    style={({ pressed }) => [styles.rowTap, pressed && { opacity: 0.8 }]}
+                  >
+                    <CoverImage uri={item.coverUrl} style={styles.art} borderRadius={10} />
+                    <View style={styles.meta}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.title, active && { color: COLORS.pink }]}
+                      >
+                        {item.title}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.artist}>
+                        {item.artist}
+                      </Text>
+                    </View>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => void toggleFavorite(item)}
+                    style={styles.heartBtn}
+                    hitSlop={8}
+                    accessibilityLabel={liked ? 'Unlike song' : 'Like song'}
+                  >
+                    <Heart
+                      size={16}
+                      color={liked ? COLORS.pink : COLORS.textMuted}
+                      fill={liked ? COLORS.pink : 'transparent'}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => void playTrack(item, results)}
+                    hitSlop={8}
+                    accessibilityLabel={`Play ${item.title}`}
+                  >
+                    {active && isPlaying ? (
+                      <Pause size={18} color={COLORS.pink} fill={COLORS.pink} />
+                    ) : (
+                      <Play size={18} color="rgba(255,255,255,0.65)" fill="rgba(255,255,255,0.65)" />
+                    )}
+                  </Pressable>
+                </View>
               );
             }}
           />
@@ -178,11 +199,24 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     paddingVertical: 10,
     paddingHorizontal: 10,
     borderRadius: 14,
     marginBottom: 4,
+  },
+  rowTap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  heartBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowActive: { backgroundColor: 'rgba(236,72,153,0.12)' },
   art: { width: 48, height: 48 },

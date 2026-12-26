@@ -856,6 +856,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, data: { ...data, songs: [] } });
     }
 
+    if (action === 'update-playlist') {
+      const profile = await ensureProfile(database, identity);
+      const playlistId = String(body.playlistId || '').trim();
+      const name = String(body.name || '').trim().slice(0, 120);
+      if (!playlistId) return jsonError('playlistId is required.', 400);
+      if (!name) return jsonError('Playlist name is required.', 400);
+
+      const isAdminUser = profile.role === 'admin' || identity.email === ADMIN_EMAIL;
+      const { data: existing, error: fetchErr } = await database
+        .from('playlists')
+        .select('id, user_id, is_curated')
+        .eq('id', playlistId)
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+      if (!existing || (existing.user_id !== profile.id && !(isAdminUser && existing.is_curated) && !isAdminUser)) {
+        return jsonError('Not authorized to edit this playlist.', 403);
+      }
+
+      const patch: Record<string, unknown> = { name };
+      if ('description' in body) {
+        patch.description = typeof body.description === 'string' && body.description.trim()
+          ? body.description.trim().slice(0, 500)
+          : null;
+      }
+
+      const { data, error } = await database
+        .from('playlists')
+        .update(patch)
+        .eq('id', playlistId)
+        .select('*')
+        .single();
+      if (error) throw error;
+      return NextResponse.json({ success: true, data });
+    }
+
     if (action === 'delete-playlist') {
       const profile = await ensureProfile(database, identity);
       if (!body.playlistId) return jsonError('playlistId is required.', 400);

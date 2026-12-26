@@ -9,26 +9,28 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Heart, ListMusic, LogIn } from 'lucide-react-native';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { Heart, ListMusic, LogIn, ChevronRight } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { usePlayer } from '@/context/PlayerContext';
-import { fetchMyFavorites, fetchMyPlaylists } from '@/lib/apiClient';
+import { fetchMyPlaylists } from '@/lib/apiClient';
 import { CoverImage } from '@/components/CoverImage';
 import { COLORS, RADII } from '@/theme/colors';
-import type { SargamTrack, UserPlaylist } from '@/types/music';
+import type { UserPlaylist } from '@/types/music';
 
 export default function LibraryScreen() {
+  const router = useRouter();
   const { user, getIdToken, signInWithGoogle } = useAuth();
+  const { favorites, loading: favLoading, toggleFavorite, refreshFavorites } = useFavorites();
   const { playTrack } = usePlayer();
 
-  const [favorites, setFavorites] = useState<SargamTrack[]>([]);
   const [playlists, setPlaylists] = useState<UserPlaylist[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadLibrary = useCallback(async () => {
     if (!user) {
-      setFavorites([]);
       setPlaylists([]);
       return;
     }
@@ -36,21 +38,29 @@ export default function LibraryScreen() {
     try {
       const token = await getIdToken();
       if (!token) return;
-      const [favs, pls] = await Promise.all([
-        fetchMyFavorites(token).catch(() => []),
+      const [pls] = await Promise.all([
         fetchMyPlaylists(token).catch(() => []),
+        refreshFavorites(),
       ]);
-      setFavorites(favs);
       setPlaylists(pls);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user, getIdToken]);
+  }, [user, getIdToken, refreshFavorites]);
 
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
+
+  // Refresh playlists whenever returning from Playlist Detail (rename/delete/edit)
+  useFocusEffect(
+    useCallback(() => {
+      if (user) {
+        void loadLibrary();
+      }
+    }, [user, loadLibrary])
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -85,32 +95,50 @@ export default function LibraryScreen() {
               <Text style={styles.signInText}>Sign in with Google</Text>
             </Pressable>
           </View>
-        ) : loading ? (
+        ) : (loading || favLoading) && playlists.length === 0 && favorites.length === 0 ? (
           <View style={styles.loaderWrap}>
             <ActivityIndicator size="large" color={COLORS.pink} />
           </View>
         ) : (
           <>
             <View style={styles.section}>
-              <View style={styles.sectionRow}>
-                <Heart size={18} color={COLORS.pink} fill={COLORS.pink} />
-                <Text style={styles.sectionTitle}>Liked Songs ({favorites.length})</Text>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionRow}>
+                  <Heart size={18} color={COLORS.pink} fill={COLORS.pink} />
+                  <Text style={styles.sectionTitle}>Liked Songs ({favorites.length})</Text>
+                </View>
+                <Pressable
+                  onPress={() => router.push('/liked' as Href)}
+                  hitSlop={8}
+                  style={styles.seeAllBtn}
+                >
+                  <Text style={styles.seeAllText}>See all</Text>
+                  <ChevronRight size={14} color={COLORS.pink} />
+                </Pressable>
               </View>
               {favorites.length === 0 ? (
                 <Text style={styles.emptyText}>No liked songs yet.</Text>
               ) : (
-                favorites.slice(0, 10).map((song) => (
-                  <Pressable
-                    key={`fav-${song.id}`}
-                    onPress={() => void playTrack(song, favorites)}
-                    style={styles.itemRow}
-                  >
-                    <CoverImage uri={song.coverUrl} style={styles.art} borderRadius={10} />
-                    <View style={styles.meta}>
-                      <Text numberOfLines={1} style={styles.title}>{song.title}</Text>
-                      <Text numberOfLines={1} style={styles.artist}>{song.artist}</Text>
-                    </View>
-                  </Pressable>
+                favorites.map((song) => (
+                  <View key={`fav-${song.id}`} style={styles.itemRow}>
+                    <Pressable
+                      onPress={() => void playTrack(song, favorites)}
+                      style={styles.itemTap}
+                    >
+                      <CoverImage uri={song.coverUrl} style={styles.art} borderRadius={10} />
+                      <View style={styles.meta}>
+                        <Text numberOfLines={1} style={styles.title}>{song.title}</Text>
+                        <Text numberOfLines={1} style={styles.artist}>{song.artist}</Text>
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void toggleFavorite(song)}
+                      hitSlop={8}
+                      accessibilityLabel={`Unlike ${song.title}`}
+                    >
+                      <Heart size={16} color={COLORS.pink} fill={COLORS.pink} />
+                    </Pressable>
+                  </View>
                 ))
               )}
             </View>
@@ -121,12 +149,12 @@ export default function LibraryScreen() {
                 <Text style={styles.sectionTitle}>Playlists ({playlists.length})</Text>
               </View>
               {playlists.length === 0 ? (
-                <Text style={styles.emptyText}>No playlists created yet. (Full playlist editor arrives in Phase 2.)</Text>
+                <Text style={styles.emptyText}>No playlists created yet. Add a song from the Full Player to create one.</Text>
               ) : (
                 playlists.map((pl) => (
                   <Pressable
                     key={pl.id}
-                    onPress={() => pl.songs[0] && void playTrack(pl.songs[0], pl.songs)}
+                    onPress={() => router.push(`/playlist/${pl.id}` as Href)}
                     style={styles.itemRow}
                   >
                     <CoverImage uri={pl.cover_url || pl.songs[0]?.coverUrl} style={styles.art} borderRadius={10} />
@@ -137,6 +165,7 @@ export default function LibraryScreen() {
                         {pl.is_curated ? ' · Curated' : ''}
                       </Text>
                     </View>
+                    <ChevronRight size={18} color={COLORS.textDim} />
                   </Pressable>
                 ))
               )}
@@ -177,7 +206,15 @@ const styles = StyleSheet.create({
   signInText: { color: '#fff', fontSize: 13, fontWeight: '800' },
   loaderWrap: { paddingVertical: 50, alignItems: 'center' },
   section: { marginBottom: 24 },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  seeAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  seeAllText: { color: COLORS.pink, fontSize: 12, fontWeight: '700' },
   sectionTitle: { color: '#fff', fontSize: 17, fontWeight: '800' },
   itemRow: {
     flexDirection: 'row',
@@ -190,6 +227,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     marginBottom: 8,
+  },
+  itemTap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   art: { width: 46, height: 46 },
   meta: { flex: 1, minWidth: 0 },

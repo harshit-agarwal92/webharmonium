@@ -58,6 +58,10 @@ interface PlayerContextValue {
   toggleShuffle: () => Promise<void>;
   cycleRepeatMode: () => Promise<void>;
   setSleepTimerOption: (option: SleepTimerOption) => void;
+  removeFromQueue: (trackId: string) => Promise<void>;
+  moveQueueItem: (trackId: string, direction: 'up' | 'down') => Promise<void>;
+  clearUpcomingQueue: () => Promise<void>;
+  playNext: (track: SargamTrack) => Promise<void>;
   clearError: () => void;
 }
 
@@ -94,6 +98,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const sleepEndTrackIdRef = useRef<string | null>(null);
   const sleepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sleepDeadlineRef = useRef<number | null>(null);
+  const queueVersionRef = useRef<number>(0);
 
   const isAuthorized = !authLoading && Boolean(user);
   const stateValue = playbackState.state;
@@ -182,6 +187,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetPlayerState = useCallback(async () => {
+    queueVersionRef.current += 1;
     cancelSleepTimer();
     await stopAndClearPlayback();
     currentTrackRef.current = null;
@@ -329,14 +335,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
         // Re-append remaining upcoming tracks so queue navigation stays intact
         const remainingQueue = queueRef.current.filter((t) => t.id !== failingTrack.id);
+        const retryQueueVersion = ++queueVersionRef.current;
         if (remainingQueue.length > 0) {
           void (async () => {
-            const resolved = [];
+            const resolved: AddTrack[] = [];
             for (const cand of remainingQueue.slice(0, 8)) {
-              const nativeItem = await toNativeAddTrack(cand);
-              if (nativeItem) resolved.push(nativeItem);
+              if (!isAuthorizedRef.current || queueVersionRef.current !== retryQueueVersion) return;
+              const cached = nativeTrackByIdRef.current.get(cand.id);
+              const nativeItem = cached ?? (await toNativeAddTrack(cand));
+              if (nativeItem) {
+                nativeTrackByIdRef.current.set(cand.id, nativeItem);
+                resolved.push(nativeItem);
+              }
             }
-            if (resolved.length > 0 && currentTrackRef.current?.id === failingTrack.id) {
+            if (
+              resolved.length > 0 &&
+              isAuthorizedRef.current &&
+              queueVersionRef.current === retryQueueVersion &&
+              currentTrackRef.current?.id === failingTrack.id
+            ) {
               await TrackPlayer.add(resolved).catch(() => { });
             }
           })();
@@ -432,6 +449,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setQueue(nextQueue);
         loggedTrackIdRef.current = null;
 
+        const playQueueVersion = ++queueVersionRef.current;
+
         await TrackPlayer.reset();
         await TrackPlayer.setRepeatMode(toNativeRepeatMode(repeatModeRef.current));
         await TrackPlayer.add([primaryNative]);
@@ -441,7 +460,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         void (async () => {
           const resolved: AddTrack[] = [];
           for (const cand of upcomingQueue.slice(0, 8)) {
-            if (!isAuthorizedRef.current) return;
+            if (!isAuthorizedRef.current || queueVersionRef.current !== playQueueVersion) return;
             const nativeItem = await toNativeAddTrack(cand);
             if (nativeItem) {
               nativeTrackByIdRef.current.set(cand.id, nativeItem);
@@ -451,6 +470,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           if (
             resolved.length > 0 &&
             isAuthorizedRef.current &&
+            queueVersionRef.current === playQueueVersion &&
             currentTrackRef.current?.id === resolvedTrack.id
           ) {
             await TrackPlayer.add(resolved).catch(() => { });
@@ -558,6 +578,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
 
     const nextQueue = current ? [current, ...reorderedUpcoming] : reorderedUpcoming;
+    queueVersionRef.current += 1;
     isShuffleRef.current = nextShuffle;
     queueRef.current = nextQueue;
     setIsShuffle(nextShuffle);
@@ -567,6 +588,141 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       await syncNativeUpcomingQueue(reorderedUpcoming);
     }
   }, [syncNativeUpcomingQueue]);
+
+  const removeFromQueue = useCallback(
+    async (trackId: string) => {
+      if (!isAuthorizedRef.current) {
+        promptForLogin();
+        return;
+      }
+      const current = currentTrackRef.current;
+      // Never remove the currently playing track
+      if (!trackId || current?.id === trackId) return;
+
+      const upcoming = queueRef.current.filter(
+        (t) => t.id !== current?.id && t.id !== trackId
+      );
+      originalUpcomingOrderRef.current = originalUpcomingOrderRef.current.filter(
+        (t) => t.id !== trackId
+      );
+      const nextQueue = current ? [current, ...upcoming] : upcoming;
+
+      queueVersionRef.current += 1;
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+
+      if (current) {
+        await syncNativeUpcomingQueue(upcoming);
+      }
+    },
+    [promptForLogin, syncNativeUpcomingQueue]
+  );
+
+  const moveQueueItem = useCallback(
+    async (trackId: string, direction: 'up' | 'down') => {
+      if (!isAuthorizedRef.current) {
+        promptForLogin();
+        return;
+      }
+      const current = currentTrackRef.current;
+      if (!trackId || current?.id === trackId) return;
+
+      const upcoming = queueRef.current.filter((t) => t.id !== current?.id);
+      const idx = upcoming.findIndex((t) => t.id === trackId);
+      if (idx === -1) return;
+
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= upcoming.length) return;
+
+      const reordered = [...upcoming];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(targetIdx, 0, moved);
+
+      // Keep unshuffled snapshot in sync when shuffle is OFF
+      if (!isShuffleRef.current) {
+        originalUpcomingOrderRef.current = reordered;
+      }
+
+      const nextQueue = current ? [current, ...reordered] : reordered;
+      queueVersionRef.current += 1;
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+
+      if (current) {
+        await syncNativeUpcomingQueue(reordered);
+      }
+    },
+    [promptForLogin, syncNativeUpcomingQueue]
+  );
+
+  const clearUpcomingQueue = useCallback(async () => {
+    if (!isAuthorizedRef.current) {
+      promptForLogin();
+      return;
+    }
+    const current = currentTrackRef.current;
+    const nextQueue = current ? [current] : [];
+
+    queueVersionRef.current += 1;
+    originalUpcomingOrderRef.current = [];
+    queueRef.current = nextQueue;
+    setQueue(nextQueue);
+
+    if (current) {
+      await syncNativeUpcomingQueue([]);
+    }
+  }, [promptForLogin, syncNativeUpcomingQueue]);
+
+  const playNext = useCallback(
+    async (track: SargamTrack) => {
+      if (!isAuthorizedRef.current) {
+        promptForLogin(track.title);
+        return;
+      }
+      const current = currentTrackRef.current;
+      if (!current) {
+        await playTrack(track);
+        return;
+      }
+      // Do not duplicate or displace the currently playing track
+      if (track.id === current.id) return;
+
+      const rest = queueRef.current.filter(
+        (t) => t.id !== current.id && t.id !== track.id
+      );
+      const nextUpcoming = [track, ...rest];
+      const nextQueue = [current, ...nextUpcoming];
+
+      // Put at front of saved unshuffled order so disabling shuffle preserves intent
+      originalUpcomingOrderRef.current = [
+        track,
+        ...originalUpcomingOrderRef.current.filter((t) => t.id !== track.id),
+      ];
+      trackByIdRef.current.set(track.id, track);
+
+      const version = ++queueVersionRef.current;
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+
+      // Ensure native stream is resolved before syncing if not already cached
+      if (!nativeTrackByIdRef.current.has(track.id)) {
+        const resolved = await toNativeAddTrack(track);
+        if (
+          !isAuthorizedRef.current ||
+          queueVersionRef.current !== version ||
+          currentTrackRef.current?.id !== current.id
+        ) {
+          return;
+        }
+        if (resolved) {
+          nativeTrackByIdRef.current.set(track.id, resolved);
+        }
+      }
+
+      await syncNativeUpcomingQueue(nextUpcoming);
+    },
+    [playTrack, promptForLogin, syncNativeUpcomingQueue]
+  );
 
   const cycleRepeatMode = useCallback(async () => {
     const idx = REPEAT_CYCLE.indexOf(repeatModeRef.current);
@@ -643,6 +799,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         toggleShuffle,
         cycleRepeatMode,
         setSleepTimerOption,
+        removeFromQueue,
+        moveQueueItem,
+        clearUpcomingQueue,
+        playNext,
         clearError,
       }}
     >
