@@ -1,0 +1,38 @@
+# EAS Build ignore rules (replaces .gitignore during EAS archive upload)
+# Keeps google-services.json git-ignored while allowing EAS builds to upload it.
+
+# Root / Next.js artifacts
+node_modules/
+.next/
+out/
+build/
+dist/
+*.mp3
+*.wav
+*.mp4
+*.mkv
+*.zip
+.vercel
+.env*.local
+.env
+
+# sargam-mobile artifacts & local credentials
+sargam-mobile/node_modules/
+sargam-mobile/.expo/
+sargam-mobile/dist/
+sargam-mobile/android/
+sargam-mobile/ios/
+sargam-mobile/*.jks
+sargam-mobile/*.keystore
+sargam-mobile/*.p8
+sargam-mobile/*.p12
+sargam-mobile/*.key
+sargam-mobile/*.mobileprovision
+sargam-mobile/.env
+sargam-mobile/.env.local
+sargam-mobile/GoogleService-Info.plist
+sargam-mobile/npm-debug.*
+sargam-mobile/yarn-error.*
+
+# Explicitly include Firebase Android client config (still ignored by Git)
+!sargam-mobile/google-services.json

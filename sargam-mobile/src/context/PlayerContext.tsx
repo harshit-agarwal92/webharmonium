@@ -1,0 +1,387 @@
+import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from 'react';
+import TrackPlayer, {
+  Event,
+  State,
+  usePlaybackState,
+  useTrackPlayerEvents,
+} from 'react-native-track-player';
+import {
+  buildAddTrackFromUrl,
+  ensureTrackPlayerReady,
+  setPlaybackAuthState,
+  stopAndClearPlayback,
+  toNativeAddTrack,
+} from '@/audio/playbackController';
+import { AuthPromptModal } from '@/components/AuthPromptModal';
+import { buildSmartQueue } from '@/lib/recommendations';
+import { logPlayToBackend, resolveNativeStreamWithDetails } from '@/lib/apiClient';
+import { useAuth } from '@/context/AuthContext';
+import type { SargamTrack } from '@/types/music';
+
+interface PlayerContextValue {
+  currentTrack: SargamTrack | null;
+  queue: SargamTrack[];
+  isPlaying: boolean;
+  isBuffering: boolean;
+  playbackError: string | null;
+  playTrack: (track: SargamTrack, candidatePool?: SargamTrack[]) => Promise<void>;
+  togglePlayPause: () => Promise<void>;
+  skipNext: () => Promise<void>;
+  skipPrevious: () => Promise<void>;
+  seekTo: (seconds: number) => Promise<void>;
+  clearError: () => void;
+}
+
+const PlayerContext = createContext<PlayerContextValue | undefined>(undefined);
+
+export function PlayerProvider({ children }: { children: React.ReactNode }) {
+  const { user, loading: authLoading, error: authError, signInWithGoogle, getIdToken } = useAuth();
+  const playbackState = usePlaybackState();
+
+  const [currentTrack, setCurrentTrack] = useState<SargamTrack | null>(null);
+  const [queue, setQueue] = useState<SargamTrack[]>([]);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [authPromptVisible, setAuthPromptVisible] = useState(false);
+  const [authPromptTrackTitle, setAuthPromptTrackTitle] = useState<string | null>(null);
+
+  const playedHistoryRef = useRef<Set<string>>(new Set());
+  const trackByIdRef = useRef<Map<string, SargamTrack>>(new Map());
+  const loggedTrackIdRef = useRef<string | null>(null);
+  const currentTrackRef = useRef<SargamTrack | null>(null);
+  const queueRef = useRef<SargamTrack[]>([]);
+  const retriedTrackIdsRef = useRef<Set<string>>(new Set());
+  const retryInFlightRef = useRef<Set<string>>(new Set());
+  const isAuthorizedRef = useRef<boolean>(false);
+  const pendingPlayRef = useRef<{ track: SargamTrack; candidatePool: SargamTrack[] } | null>(null);
+
+  const isAuthorized = !authLoading && Boolean(user);
+  const stateValue = playbackState.state;
+  const isPlaying = stateValue === State.Playing;
+  const isBuffering = stateValue === State.Buffering || stateValue === State.Loading;
+
+  useEffect(() => {
+    isAuthorizedRef.current = isAuthorized;
+    setPlaybackAuthState(isAuthorized);
+  }, [isAuthorized]);
+
+  const resetPlayerState = useCallback(async () => {
+    await stopAndClearPlayback();
+    currentTrackRef.current = null;
+    queueRef.current = [];
+    loggedTrackIdRef.current = null;
+    trackByIdRef.current.clear();
+    retriedTrackIdsRef.current.clear();
+    retryInFlightRef.current.clear();
+    setCurrentTrack(null);
+    setQueue([]);
+    setPlaybackError(null);
+  }, []);
+
+  // Stop playback & clear active queue whenever user logs out or is unauthenticated
+  useEffect(() => {
+    if (!authLoading && !user) {
+      void resetPlayerState();
+    }
+  }, [authLoading, user, resetPlayerState]);
+
+  const promptForLogin = useCallback((trackTitle?: string | null) => {
+    setAuthPromptTrackTitle(trackTitle ?? null);
+    setAuthPromptVisible(true);
+  }, []);
+
+  const dismissAuthPrompt = useCallback(() => {
+    setAuthPromptVisible(false);
+    pendingPlayRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+  }, [currentTrack]);
+
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+
+  // Keep currentTrack synced with native MediaSession / queue transitions
+  useTrackPlayerEvents([Event.PlaybackActiveTrackChanged, Event.PlaybackError], async (event) => {
+    if (event.type === Event.PlaybackActiveTrackChanged && event.track?.id) {
+      if (!isAuthorizedRef.current) {
+        await stopAndClearPlayback();
+        return;
+      }
+      const matched = trackByIdRef.current.get(String(event.track.id));
+      if (matched) {
+        currentTrackRef.current = matched;
+        setCurrentTrack(matched);
+        playedHistoryRef.current.add(matched.id);
+        setPlaybackError(null);
+      }
+    }
+
+    if (event.type === Event.PlaybackError) {
+      if (!isAuthorizedRef.current) {
+        return;
+      }
+      const failingTrack = currentTrackRef.current;
+      const baseError = event.message || 'Playback failed for this track.';
+
+      if (!failingTrack) {
+        setPlaybackError(baseError);
+        return;
+      }
+
+      // Guard against retry loops and duplicate concurrent retries
+      if (
+        retryInFlightRef.current.has(failingTrack.id) ||
+        retriedTrackIdsRef.current.has(failingTrack.id)
+      ) {
+        if (!retryInFlightRef.current.has(failingTrack.id)) {
+          setPlaybackError(
+            `Unable to play "${failingTrack.title}" after retrying JioSaavn and Deezer (${baseError}).`
+          );
+        }
+        return;
+      }
+
+      retriedTrackIdsRef.current.add(failingTrack.id);
+      retryInFlightRef.current.add(failingTrack.id);
+
+      try {
+        const refreshed = await resolveNativeStreamWithDetails(failingTrack, {
+          forceRefresh: true,
+        });
+        const retryAddTrack = refreshed.url
+          ? buildAddTrackFromUrl(failingTrack, refreshed.url)
+          : null;
+
+        if (!retryAddTrack) {
+          setPlaybackError(
+            `Unable to play "${failingTrack.title}". Both JioSaavn and Deezer failed (${refreshed.error || baseError}).`
+          );
+          return;
+        }
+
+        // Only replace playback if the user hasn't switched to another track while retrying
+        if (currentTrackRef.current?.id !== failingTrack.id) {
+          return;
+        }
+
+        setPlaybackError(null);
+        await TrackPlayer.reset();
+        await TrackPlayer.add([retryAddTrack]);
+        await TrackPlayer.play();
+
+        // Re-append remaining upcoming tracks so queue navigation stays intact
+        const remainingQueue = queueRef.current.filter((t) => t.id !== failingTrack.id);
+        if (remainingQueue.length > 0) {
+          void (async () => {
+            const resolved = [];
+            for (const cand of remainingQueue.slice(0, 8)) {
+              const nativeItem = await toNativeAddTrack(cand);
+              if (nativeItem) resolved.push(nativeItem);
+            }
+            if (resolved.length > 0 && currentTrackRef.current?.id === failingTrack.id) {
+              await TrackPlayer.add(resolved).catch(() => {});
+            }
+          })();
+        }
+      } catch (err) {
+        setPlaybackError(
+          `Unable to play "${failingTrack.title}": ${err instanceof Error ? err.message : baseError}`
+        );
+      } finally {
+        retryInFlightRef.current.delete(failingTrack.id);
+      }
+    }
+  });
+
+  // Log play to existing Supabase backend once a track plays for 10+ seconds
+  useEffect(() => {
+    if (!isPlaying || !currentTrack || loggedTrackIdRef.current === currentTrack.id) return;
+
+    const track = currentTrack;
+    const timer = setTimeout(async () => {
+      loggedTrackIdRef.current = track.id;
+      const token = await getIdToken();
+      if (token) {
+        await logPlayToBackend(token, track, 10);
+      }
+    }, 10_000);
+
+    return () => clearTimeout(timer);
+  }, [isPlaying, currentTrack, getIdToken]);
+
+  const playTrack = useCallback(
+    async (track: SargamTrack, candidatePool: SargamTrack[] = []) => {
+      if (!isAuthorizedRef.current) {
+        pendingPlayRef.current = { track, candidatePool };
+        promptForLogin(track.title);
+        return;
+      }
+
+      setPlaybackError(null);
+      retriedTrackIdsRef.current.delete(track.id);
+
+      try {
+        await ensureTrackPlayerReady();
+
+        const resolution = await resolveNativeStreamWithDetails(track);
+        const primaryNative = resolution.url
+          ? buildAddTrackFromUrl(track, resolution.url)
+          : null;
+        if (!primaryNative) {
+          setPlaybackError(
+            `Unable to play "${track.title}". Both JioSaavn and Deezer failed (${resolution.error || 'no direct stream available'}).`
+          );
+          return;
+        }
+
+        // Re-check auth after async resolution in case user signed out mid-flight
+        if (!isAuthorizedRef.current) {
+          return;
+        }
+
+        // Build decoupled smart queue (excludes current track + same-base-title variants)
+        const smartCandidates = buildSmartQueue(track, candidatePool, playedHistoryRef.current, 12);
+        const nextQueue = [track, ...smartCandidates];
+
+        trackByIdRef.current.set(track.id, track);
+        for (const c of smartCandidates) {
+          trackByIdRef.current.set(c.id, c);
+        }
+
+        playedHistoryRef.current.add(track.id);
+        currentTrackRef.current = track;
+        queueRef.current = nextQueue;
+        setCurrentTrack(track);
+        setQueue(nextQueue);
+        loggedTrackIdRef.current = null;
+
+        await TrackPlayer.reset();
+        await TrackPlayer.add([primaryNative]);
+        await TrackPlayer.play();
+
+        // Resolve & append upcoming direct native streams asynchronously so start is instant
+        void (async () => {
+          const resolved = [];
+          for (const cand of smartCandidates.slice(0, 8)) {
+            if (!isAuthorizedRef.current) return;
+            const nativeItem = await toNativeAddTrack(cand);
+            if (nativeItem) resolved.push(nativeItem);
+          }
+          if (
+            resolved.length > 0 &&
+            isAuthorizedRef.current &&
+            currentTrackRef.current?.id === track.id
+          ) {
+            await TrackPlayer.add(resolved).catch(() => {});
+          }
+        })();
+      } catch (err) {
+        setPlaybackError(err instanceof Error ? err.message : 'Unable to start native playback.');
+      }
+    },
+    [promptForLogin]
+  );
+
+  // Close login prompt and resume the track the guest tried to play once signed in
+  useEffect(() => {
+    if (!isAuthorized) return;
+    setAuthPromptVisible(false);
+
+    const pending = pendingPlayRef.current;
+    if (pending) {
+      pendingPlayRef.current = null;
+      void playTrack(pending.track, pending.candidatePool);
+    }
+  }, [isAuthorized, playTrack]);
+
+  const togglePlayPause = useCallback(async () => {
+    if (!isAuthorizedRef.current) {
+      promptForLogin(currentTrackRef.current?.title);
+      return;
+    }
+    try {
+      await ensureTrackPlayerReady();
+      if (isPlaying) {
+        await TrackPlayer.pause();
+      } else {
+        await TrackPlayer.play();
+      }
+    } catch (err) {
+      setPlaybackError(err instanceof Error ? err.message : 'Playback control failed.');
+    }
+  }, [isPlaying, promptForLogin]);
+
+  const skipNext = useCallback(async () => {
+    if (!isAuthorizedRef.current) {
+      promptForLogin();
+      return;
+    }
+    try {
+      await TrackPlayer.skipToNext();
+    } catch {
+      // End of queue
+    }
+  }, [promptForLogin]);
+
+  const skipPrevious = useCallback(async () => {
+    if (!isAuthorizedRef.current) {
+      promptForLogin();
+      return;
+    }
+    try {
+      await TrackPlayer.skipToPrevious();
+    } catch {
+      await TrackPlayer.seekTo(0).catch(() => {});
+    }
+  }, [promptForLogin]);
+
+  const seekTo = useCallback(
+    async (seconds: number) => {
+      if (!isAuthorizedRef.current) {
+        promptForLogin();
+        return;
+      }
+      try {
+        await TrackPlayer.seekTo(Math.max(0, seconds));
+      } catch {}
+    },
+    [promptForLogin]
+  );
+
+  const clearError = useCallback(() => setPlaybackError(null), []);
+
+  return (
+    <PlayerContext.Provider
+      value={{
+        currentTrack,
+        queue,
+        isPlaying,
+        isBuffering,
+        playbackError,
+        playTrack,
+        togglePlayPause,
+        skipNext,
+        skipPrevious,
+        seekTo,
+        clearError,
+      }}
+    >
+      {children}
+      <AuthPromptModal
+        visible={authPromptVisible}
+        trackTitle={authPromptTrackTitle}
+        error={authError}
+        onGoogleSignIn={signInWithGoogle}
+        onDismiss={dismissAuthPrompt}
+      />
+    </PlayerContext.Provider>
+  );
+}
+
+export function usePlayer() {
+  const ctx = useContext(PlayerContext);
+  if (!ctx) throw new Error('usePlayer must be used within PlayerProvider');
+  return ctx;
+}
