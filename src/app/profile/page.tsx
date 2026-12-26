@@ -23,11 +23,14 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { HorizontalScrollSection } from '@/components/profile/HorizontalScrollSection';
 import { getOfflineTracks } from '@/lib/offlineStorage';
 import { getRecentlyPlayed, getMyProfile, type DbSong, type DbProfileStats } from '@/lib/db';
 import { EditProfileModal } from '@/components/profile/EditProfileModal';
 import Image from 'next/image';
+
+const AuthModal = dynamic(() => import('@/components/AuthModal'), { ssr: false });
 
 function formatListeningTime(seconds: number): string {
   if (!seconds || seconds <= 0) return '0m';
@@ -50,14 +53,9 @@ export default function ProfilePage() {
   const [recentHistory, setRecentHistory] = useState<DbSong[]>([]);
   const [liveStats, setLiveStats] = useState<DbProfileStats | null>(authStats);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!loading && !user && typeof window !== 'undefined') {
-      router.push('/music');
-    }
-  }, [user, loading, router]);
 
   const loadLiveProfileData = useCallback(async () => {
     if (!user) return;
@@ -94,10 +92,49 @@ export default function ProfilePage() {
     void loadLiveProfileData();
   }, [loadLiveProfileData]);
 
-  if (loading || !user) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center">
         <div className="w-10 h-10 border-4 border-pink-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#09060e] text-white flex flex-col items-center justify-center px-6 text-center pb-32">
+        <div className="max-w-sm w-full p-8 rounded-3xl bg-white/[0.04] border border-white/10 space-y-5">
+          <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-[#EC4899] to-[#8B5CF6] mx-auto flex items-center justify-center shadow-lg">
+            <UserIcon className="w-8 h-8 text-white" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-black tracking-tight text-white">Your Profile</h1>
+            <p className="text-xs sm:text-sm text-white/55">
+              Sign in to view your listening stats, saved playlists, liked songs, and recently played history.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(true)}
+              className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] text-white text-xs font-black uppercase tracking-widest hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+            >
+              Sign In
+            </button>
+            <Link
+              href="/music"
+              className="w-full py-3 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white text-xs font-bold uppercase tracking-widest transition-colors"
+            >
+              Back to Sargam
+            </Link>
+          </div>
+        </div>
+
+        <AuthModal
+          isOpen={showAuthModal}
+          onClose={() => setShowAuthModal(false)}
+          onSuccess={() => setShowAuthModal(false)}
+        />
       </div>
     );
   }

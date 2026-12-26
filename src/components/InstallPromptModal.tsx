@@ -21,13 +21,14 @@ export function InstallPromptModal() {
   const [showPrompt, setShowPrompt] = useState(false);
   const [showFallbackGuide, setShowFallbackGuide] = useState(false);
 
+  const inApp = isAppInstalled;
   const isIOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
   const isAndroid = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
 
   // Listen for manual "Install App" button clicks from Sidebar / anywhere
   useEffect(() => {
     const handleManualOpen = async () => {
-      if (isAppInstalled) return;
+      if (inApp) return;
       if (isAndroid) {
         setShowFallbackGuide(false);
         setShowPrompt(true);
@@ -46,11 +47,11 @@ export function InstallPromptModal() {
 
     window.addEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
     return () => window.removeEventListener(OPEN_INSTALL_MODAL_EVENT, handleManualOpen);
-  }, [deferredPrompt, isAppInstalled, isAndroid, triggerInstall]);
+  }, [deferredPrompt, inApp, isAndroid, triggerInstall]);
 
   // Subtle auto-prompt once per hour on desktop/iOS (hide default beforeinstallprompt on Android/mobile)
   useEffect(() => {
-    if (isAppInstalled || isAndroid) return;
+    if (inApp || isAndroid) return;
     const lastDismissed = localStorage.getItem('sargam_install_dismissed');
     if (lastDismissed && Date.now() - parseInt(lastDismissed, 10) < 60 * 60 * 1000) {
       return;
@@ -64,7 +65,7 @@ export function InstallPromptModal() {
     }, 4500);
 
     return () => window.clearTimeout(timer);
-  }, [deferredPrompt, isAppInstalled, isAndroid, isIOS]);
+  }, [deferredPrompt, inApp, isAndroid, isIOS]);
 
   const handleDismiss = useCallback(() => {
     setShowPrompt(false);
@@ -82,7 +83,7 @@ export function InstallPromptModal() {
 
   return (
     <AnimatePresence>
-      {showPrompt && !isAppInstalled && (
+      {showPrompt && !inApp && (
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
           onClick={handleDismiss}

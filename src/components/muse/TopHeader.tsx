@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, X, Menu, Play, Clock, TrendingUp, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { Search, X, Menu, Play, Clock, TrendingUp, Loader2, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
@@ -251,13 +252,27 @@ export const TopHeader = React.memo(function TopHeader({
           <span className="text-white text-base sm:text-lg font-medium tracking-tight shrink-0">Good Evening,</span>
           <span className="font-extrabold text-base sm:text-lg text-transparent bg-clip-text bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] truncate">{currentUser}</span>
         </div>
-        <button
-          onClick={() => setMenuOpen(true)}
-          className="p-2 -mr-1 text-white/80 hover:text-white active:scale-90 transition-transform min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
-          aria-label="Open navigation menu"
-        >
-          <Menu className="w-6 h-6" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <Link
+            href="/profile"
+            aria-label="Profile"
+            title="Profile"
+            className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#EC4899] to-[#8B5CF6] flex items-center justify-center overflow-hidden border border-white/15 shrink-0 active:scale-90 transition-transform"
+          >
+            {userProfile?.photoURL || user?.photoURL ? (
+              <img src={userProfile?.photoURL || user?.photoURL || ''} alt="Profile" className="w-full h-full object-cover" />
+            ) : (
+              <User className="w-4 h-4 text-white" />
+            )}
+          </Link>
+          <button
+            onClick={() => setMenuOpen(true)}
+            className="p-2 -mr-1 text-white/80 hover:text-white active:scale-90 transition-transform min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
+            aria-label="Open navigation menu"
+          >
+            <Menu className="w-6 h-6" />
+          </button>
+        </div>
       </div>
 
       {/* Desktop Greeting */}
@@ -266,11 +281,13 @@ export const TopHeader = React.memo(function TopHeader({
         <h2 className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#EC4899] to-[#8B5CF6]">{currentUser}</h2>
       </div>
 
-      {/* Search Bar & Autocomplete Dropdown (strictly z-40 < mini-player z-50) */}
-      <div
-        ref={searchContainerRef}
-        className="relative w-full lg:w-[450px] mt-14 sm:mt-16 lg:mt-0 z-40"
-      >
+      {/* Desktop Search + Profile Wrapper */}
+      <div className="flex items-center gap-3 w-full lg:w-auto mt-14 sm:mt-16 lg:mt-0 z-40">
+        {/* Search Bar & Autocomplete Dropdown (strictly z-40 < mini-player z-50) */}
+        <div
+          ref={searchContainerRef}
+          className="relative flex-1 lg:w-[420px] z-40"
+        >
         <div
           className={cn(
             'w-full flex items-center bg-white/5 border p-1 rounded-xl sm:rounded-2xl transition-colors duration-200',
@@ -431,6 +448,21 @@ export const TopHeader = React.memo(function TopHeader({
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
+
+        {/* Desktop Profile Avatar Link */}
+        <Link
+          href="/profile"
+          aria-label="Profile"
+          title="Profile"
+          className="hidden lg:flex w-11 h-11 rounded-full bg-gradient-to-tr from-[#EC4899] to-[#8B5CF6] items-center justify-center overflow-hidden border border-white/15 shrink-0 hover:scale-105 active:scale-95 transition-transform shadow-md"
+        >
+          {userProfile?.photoURL || user?.photoURL ? (
+            <img src={userProfile?.photoURL || user?.photoURL || ''} alt="Profile" className="w-full h-full object-cover" />
+          ) : (
+            <User className="w-5 h-5 text-white" />
+          )}
+        </Link>
       </div>
     </div>
   );
