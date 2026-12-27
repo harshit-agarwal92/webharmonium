@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import {
   dedupeTracks,
   isDeezerPreviewUrl,
+  isSignedAudioUrlExpired,
   normalizeAudioUrl,
   normalizeTrack,
   type FeaturedSection,
@@ -102,13 +103,14 @@ export interface StreamResolutionResult {
 }
 
 /**
- * Resolves a direct native-playable full-length stream URL (MP4/M4A/MP3) from JioSaavn first,
- * and only falls back to Deezer's 30-second preview as a clearly marked last resort
- * (NO WebView / NO YouTube extraction).
+ * Resolves a direct native-playable FULL-LENGTH stream URL (MP4/M4A/MP3) from JioSaavn.
  *
- * When a track originates from Deezer (or has a Deezer preview URL), it is NEVER treated
- * as a full cached song — we always attempt to resolve a full-length JioSaavn match first.
- * When forceRefresh is true, skips track.audioUrl and re-queries the resolvers.
+ * Rules:
+ * - Never treats a Deezer 30-second preview URL as a full cached song.
+ * - Never reuses an expired CloudFront-signed URL (`Expires=` in the past).
+ * - Never silently falls back to a 30-second Deezer preview clip when JioSaavn is
+ *   unavailable or rate-limited — returns `url: null` with a clear error message instead.
+ * - NO WebView / NO YouTube extraction.
  */
 export async function resolveNativeStreamWithDetails(
   track: SargamTrack,
@@ -118,8 +120,9 @@ export async function resolveNativeStreamWithDetails(
   const cachedUrl = normalizeAudioUrl(track.audioUrl || '');
   const cachedIsDeezerPreview =
     track.source === 'deezer' || isDeezerPreviewUrl(cachedUrl);
+  const cachedIsExpired = isSignedAudioUrlExpired(cachedUrl);
 
-  if (!forceRefresh && cachedUrl && !cachedIsDeezerPreview) {
+  if (!forceRefresh && cachedUrl && !cachedIsDeezerPreview && !cachedIsExpired) {
     return {
       url: cachedUrl,
       source: 'cached',
@@ -128,20 +131,24 @@ export async function resolveNativeStreamWithDetails(
     };
   }
 
-  const failures: string[] = [];
+  let failureMessage = 'No full-length JioSaavn stream is available for this track.';
 
   try {
     const idParam =
       track.source === 'deezer' ? '' : `&id=${encodeURIComponent(track.id)}`;
     const saavn = await fetchJson<{
       url?: string;
+      isPreview?: boolean;
+      duration?: number | string;
       track?: { duration?: number | string };
     }>(
       `/api/stream/saavn?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}${idParam}`
     );
     const saavnUrl = normalizeAudioUrl(saavn?.url || '');
-    if (saavnUrl) {
-      const saavnDuration = Number(saavn?.track?.duration || 0) || undefined;
+    const isPreviewResponse = Boolean(saavn?.isPreview) || isDeezerPreviewUrl(saavnUrl);
+    if (saavnUrl && !isPreviewResponse && !isSignedAudioUrlExpired(saavnUrl)) {
+      const saavnDuration =
+        Number(saavn?.duration || saavn?.track?.duration || 0) || undefined;
       return {
         url: saavnUrl,
         source: 'saavn',
@@ -149,45 +156,20 @@ export async function resolveNativeStreamWithDetails(
         duration: saavnDuration,
       };
     }
-    failures.push('JioSaavn returned no valid full-track audio URL');
+    failureMessage = isPreviewResponse
+      ? 'Only a 30-second preview is available for this track.'
+      : 'JioSaavn returned no valid full-length audio URL.';
   } catch (err) {
-    failures.push(`JioSaavn: ${err instanceof Error ? err.message : 'failed'}`);
+    failureMessage =
+      err instanceof Error
+        ? err.message
+        : 'Full-length JioSaavn stream resolution failed.';
   }
 
-  // Last-resort fallback: clearly identified 30-second Deezer preview clip
-  try {
-    const deezer = await fetchJson<{ url?: string }>(
-      `/api/stream/deezer?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`
-    );
-    const deezerUrl = normalizeAudioUrl(deezer?.url || '');
-    if (deezerUrl) {
-      return {
-        url: deezerUrl,
-        source: 'deezer',
-        isPreview: true,
-        duration: 30,
-      };
-    }
-    failures.push('Deezer returned no valid preview URL');
-  } catch (err) {
-    failures.push(`Deezer: ${err instanceof Error ? err.message : 'failed'}`);
-  }
-
-  // If Deezer resolver failed and the track already carried a Deezer preview URL, use it only as a marked preview
-  if (!forceRefresh && cachedUrl && cachedIsDeezerPreview) {
-    return {
-      url: cachedUrl,
-      source: 'deezer',
-      isPreview: true,
-      duration: 30,
-    };
-  }
-
-  const errorMessage = failures.join('; ') || 'No playable stream found';
   if (__DEV__) {
-    console.warn(`[StreamResolver] Failed for "${track.title}": ${errorMessage}`);
+    console.warn(`[StreamResolver] Full stream unavailable for "${track.title}": ${failureMessage}`);
   }
-  return { url: null, error: errorMessage };
+  return { url: null, isPreview: false, error: failureMessage };
 }
 
 export async function resolveNativeStreamUrl(

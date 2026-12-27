@@ -1,7 +1,34 @@
 import { SearchProvider, SongResult } from './types';
 
+export class SaavnApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'SaavnApiError';
+    this.status = status;
+  }
+}
 
-export async function searchSaavn(query: string, limit: number = 50, page: number = 1): Promise<SongResult[]> {
+export function isSignedAudioUrlExpired(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const expires = parsed.searchParams.get('Expires');
+    if (!expires) return false;
+    const expiresSec = Number(expires);
+    if (!Number.isFinite(expiresSec) || expiresSec <= 0) return false;
+    return expiresSec <= Math.floor(Date.now() / 1000) + 30;
+  } catch {
+    return false;
+  }
+}
+
+export async function searchSaavn(
+  query: string,
+  limit: number = 50,
+  page: number = 1,
+  options?: { throwOnError?: boolean }
+): Promise<SongResult[]> {
   try {
     const searchUrl = `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=${limit}&page=${page}`;
     const res = await fetch(searchUrl, {
@@ -12,7 +39,15 @@ export async function searchSaavn(query: string, limit: number = 50, page: numbe
     });
 
     if (!res.ok) {
-      console.warn(`[Saavn API] Request failed with status: ${res.status}`);
+      const errorText = await res.text().catch(() => '');
+      const isRateLimit = res.status === 429 || /workers_daily_limit|rate limit|1027/i.test(errorText);
+      const message = isRateLimit
+        ? 'JioSaavn API rate limit exceeded (HTTP 429). Full-length streams are temporarily unavailable.'
+        : `JioSaavn API request failed (HTTP ${res.status}).`;
+      console.warn(`[Saavn API] ${message}`);
+      if (options?.throwOnError) {
+        throw new SaavnApiError(message, res.status);
+      }
       return [];
     }
 
@@ -88,7 +123,16 @@ export async function searchSaavn(query: string, limit: number = 50, page: numbe
 
     return mappedSongs;
   } catch (e) {
+    if (options?.throwOnError && e instanceof SaavnApiError) {
+      throw e;
+    }
     console.error("Direct JioSaavn API retrieval failed:", e);
+    if (options?.throwOnError) {
+      throw new SaavnApiError(
+        e instanceof Error ? e.message : 'JioSaavn API retrieval failed.',
+        502
+      );
+    }
     return [];
   }
 }

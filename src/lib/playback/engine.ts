@@ -40,19 +40,20 @@ export class PlaybackEngine {
     this.audioElement.onpause = null;
     this.audioElement.onended = null;
 
-    // Route strictly by track source to prevent double playback and unnecessary fallbacks:
-    // - If source === 'youtube' (or track has videoId with no direct audio URL): use YouTube provider first
-    // - Otherwise (JioSaavn primary): use HTML5 <audio> providers first, then YouTube as fallback
+    // Route strictly by track source to prevent double playback and silent 30s preview fallbacks:
+    // - If source === 'youtube' (or track has videoId with no direct audio URL): use YouTube provider only
+    // - Otherwise: try full-length JioSaavn first, then YouTube if available.
+    //   Never silently fall back to Deezer's 30-second preview clip for a full song.
     const src = (track.source || '').toLowerCase();
     const isExplicitYouTube = src === 'youtube' || (Boolean(track.videoId) && !track.url);
-    // If explicit YouTube track failed, do NOT loop into other unrelated providers
     const orderedProviders = isExplicitYouTube
       ? this.providers.filter((p) => p.name === 'youtube')
       : [
           ...this.providers.filter((p) => p.name === 'saavn'),
-          ...this.providers.filter((p) => p.name !== 'saavn' && p.name !== 'youtube'),
           ...this.providers.filter((p) => p.name === 'youtube'),
         ];
+
+    let lastProviderError: string | null = null;
 
     for (const provider of orderedProviders) {
       try {
@@ -87,6 +88,7 @@ export class PlaybackEngine {
 
         const wrappedError = (message: string) => {
           if (requestId === this.playRequestId) {
+            lastProviderError = message;
             this.onStateChangeCallback?.(false);
             this.onErrorCallback?.(message);
           }
@@ -120,7 +122,9 @@ export class PlaybackEngine {
     if (requestId !== this.playRequestId) return false;
     console.error(`[PlaybackEngine] All playback providers exhausted for "${track.name}"`);
     this.onStateChangeCallback?.(false);
-    this.onErrorCallback?.(`Could not play "${track.name}". Try skipping to the next track.`);
+    this.onErrorCallback?.(
+      lastProviderError || `Full-length stream is currently unavailable for "${track.name}". Try again later or skip to the next track.`
+    );
     return false;
   }
 

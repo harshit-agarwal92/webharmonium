@@ -76,6 +76,24 @@ export function isDeezerPreviewUrl(url: string): boolean {
 }
 
 /**
+ * Returns true if a CloudFront-signed audio URL has an Expires parameter that is
+ * already expired (or within 30s of expiring).
+ */
+export function isSignedAudioUrlExpired(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const expires = parsed.searchParams.get('Expires');
+    if (!expires) return false;
+    const expiresSec = Number(expires);
+    if (!Number.isFinite(expiresSec) || expiresSec <= 0) return false;
+    return expiresSec <= Math.floor(Date.now() / 1000) + 30;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Checks that a URL is a direct HTTP(S) audio candidate and NOT a webpage
  * URL (such as YouTube or Spotify web links) that ExoPlayer cannot stream.
  */

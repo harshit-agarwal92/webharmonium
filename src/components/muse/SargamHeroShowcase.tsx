@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Play, Pause, Heart, Sparkles, Music2, ArrowRight, ListPlus } from 'lucide-react';
+import { Play, Pause, Heart, Sparkles, Music2, ArrowRight, ListPlus, Download } from 'lucide-react';
 import { SafeCoverImage } from '@/components/SafeCoverImage';
 import { FeaturedPlaylistCard } from '@/components/muse/FeaturedPlaylistCard';
 import { usePlaylistPicker } from '@/context/PlaylistPickerContext';
@@ -20,6 +20,9 @@ interface SargamHeroShowcaseProps {
   onQuickSearch: (query: string) => void;
   onOpenHarmonium: () => void;
 }
+
+const APK_DOWNLOAD_URL =
+  'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/SARGAM.apk';
 
 const MOOD_CHIPS = [
   'AUR',
@@ -115,6 +118,16 @@ export const SargamHeroShowcase = React.memo(function SargamHeroShowcase({
               <Music2 className="w-4 h-4 text-[#EC4899]" />
               <span>Play Harmonium</span>
             </button>
+
+            <a
+              href={APK_DOWNLOAD_URL}
+              download="SARGAM.apk"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-[0_10px_25px_rgba(236,72,153,0.3)] active:scale-95 transition-all cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download APK</span>
+            </a>
           </div>
         </div>
       </motion.section>

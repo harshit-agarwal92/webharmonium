@@ -285,7 +285,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       ) {
         if (!retryInFlightRef.current.has(failingTrack.id)) {
           setPlaybackError(
-            `Unable to play "${failingTrack.title}" after retrying JioSaavn and Deezer (${baseError}).`
+            `Unable to play full stream for "${failingTrack.title}" (${baseError}).`
           );
         }
         return;
@@ -307,7 +307,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
         if (!retryAddTrack) {
           setPlaybackError(
-            `Unable to play "${failingTrack.title}". Both JioSaavn and Deezer failed (${refreshed.error || baseError}).`
+            `Full-length stream unavailable for "${failingTrack.title}". ${refreshed.error || baseError}`
           );
           return;
         }
@@ -407,7 +407,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           : null;
         if (!primaryNative) {
           setPlaybackError(
-            `Unable to play "${track.title}". Both JioSaavn and Deezer failed (${resolution.error || 'no direct stream available'}).`
+            `Full-length stream unavailable for "${track.title}". ${resolution.error || 'No direct stream available.'}`
           );
           return;
         }
@@ -615,7 +615,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         await syncNativeUpcomingQueue(upcoming);
       }
     },
-    [promptForLogin, syncNativeUpcomingQueue]a
+    [promptForLogin, syncNativeUpcomingQueue]
   );
 
   const moveQueueItem = useCallback(

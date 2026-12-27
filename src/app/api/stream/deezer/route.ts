@@ -16,7 +16,12 @@ export async function GET(request: Request) {
     if (results && results.length > 0) {
       const track = results[0];
       if (track.preview) {
-        return NextResponse.json({ url: track.preview, source: 'deezer' });
+        return NextResponse.json({
+          url: track.preview,
+          source: 'deezer',
+          isPreview: true,
+          duration: 30,
+        });
       }
     }
     return NextResponse.json({ error: 'No Deezer stream URL found' }, { status: 404 });

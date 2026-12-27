@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { searchSaavn } from '@/lib/providers/saavn';
+import { SaavnApiError, isSignedAudioUrlExpired, searchSaavn } from '@/lib/providers/saavn';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const results = await searchSaavn(query, 20);
+    const results = await searchSaavn(query, 20, 1, { throwOnError: true });
     if (results && results.length > 0) {
       let track = id ? results.find((t: any) => t.id === id) : undefined;
       if (!track && title) {
@@ -23,13 +23,32 @@ export async function GET(request: Request) {
       }
       if (!track) track = results[0];
 
-      if (track && track.url) {
-        return NextResponse.json({ url: track.url, source: 'saavn', track });
+      if (track && track.url && !isSignedAudioUrlExpired(track.url)) {
+        return NextResponse.json({
+          url: track.url,
+          source: 'saavn',
+          isPreview: false,
+          duration: Number(track.duration) || 0,
+          track,
+        });
       }
     }
-    return NextResponse.json({ error: 'No JioSaavn stream URL found' }, { status: 404 });
+    return NextResponse.json(
+      { error: 'No full-length JioSaavn stream URL found for this track.' },
+      { status: 404 }
+    );
   } catch (e: any) {
-    console.error('[SaavnStreamResolver] Error:', e);
-    return NextResponse.json({ error: 'JioSaavn stream resolution failed', details: e.message }, { status: 500 });
+    const status = e instanceof SaavnApiError ? e.status : 500;
+    console.error('[SaavnStreamResolver] Error:', e?.message || e);
+    return NextResponse.json(
+      {
+        error:
+          e instanceof SaavnApiError
+            ? e.message
+            : 'JioSaavn stream resolution failed.',
+        rateLimited: status === 429,
+      },
+      { status }
+    );
   }
 }

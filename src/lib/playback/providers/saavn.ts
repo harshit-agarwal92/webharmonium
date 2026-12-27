@@ -6,14 +6,30 @@ export class SaavnPlaybackProvider implements PlaybackProvider {
   private onStateChangeCallback: ((playing: boolean) => void) | null = null;
   private onEndedCallback: (() => void) | null = null;
 
+  private lastError: string | null = null;
+
   initialize(audioElement: HTMLAudioElement) {
     this.audioElement = audioElement;
+  }
+
+  private isExpiredSignedUrl(url: string): boolean {
+    try {
+      const parsed = new URL(url);
+      const expires = parsed.searchParams.get('Expires');
+      if (!expires) return false;
+      const expiresSec = Number(expires);
+      if (!Number.isFinite(expiresSec) || expiresSec <= 0) return false;
+      return expiresSec <= Math.floor(Date.now() / 1000) + 30;
+    } catch {
+      return false;
+    }
   }
 
   async play(
     track: Track,
     onStateChange: (playing: boolean) => void,
-    onEnded: () => void
+    onEnded: () => void,
+    onError?: (message: string) => void
   ): Promise<boolean> {
     if (!this.audioElement) {
       console.warn('[SaavnPlaybackProvider] Audio element not initialized.');
@@ -22,11 +38,18 @@ export class SaavnPlaybackProvider implements PlaybackProvider {
 
     this.onStateChangeCallback = onStateChange;
     this.onEndedCallback = onEnded;
+    this.lastError = null;
 
     console.log(`[SaavnPlaybackProvider] Playing track: "${track.name}" by "${track.artist}" (ID: ${track.id})`);
 
-    // 1. If track has direct working URL, try it immediately
-    if (track.url && typeof track.url === 'string' && track.url.startsWith('http')) {
+    // 1. Only try direct URL if it is not a Deezer preview and its signed URL has not expired
+    if (
+      track.url &&
+      typeof track.url === 'string' &&
+      track.url.startsWith('http') &&
+      !/cdns-preview|dzcdn\.net\/.*preview|\/preview\.mp3/i.test(track.url) &&
+      !this.isExpiredSignedUrl(track.url)
+    ) {
       console.log('[SaavnPlaybackProvider] Attempting direct URL playback...');
       const success = await this.attemptPlayback(track.url);
       if (success) return true;
@@ -41,7 +64,9 @@ export class SaavnPlaybackProvider implements PlaybackProvider {
       if (success) return true;
     }
 
-    console.warn(`[SaavnPlaybackProvider] Failed to play track: "${track.name}"`);
+    const message = this.lastError || `Full-length JioSaavn stream is unavailable for "${track.name}".`;
+    console.warn(`[SaavnPlaybackProvider] Failed to play track: "${track.name}" — ${message}`);
+    onError?.(message);
     return false;
   }
 
@@ -56,15 +81,27 @@ export class SaavnPlaybackProvider implements PlaybackProvider {
         return null;
       });
 
-      if (!response || !response.ok) {
-        console.warn(`[SaavnPlaybackProvider] Stream resolver endpoint returned status ${response?.status}`);
+      if (!response) {
+        this.lastError = 'Could not reach the JioSaavn stream resolver.';
         return null;
       }
 
       const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        this.lastError = data?.error || `JioSaavn stream resolver returned HTTP ${response.status}.`;
+        console.warn(`[SaavnPlaybackProvider] ${this.lastError}`);
+        return null;
+      }
+
+      if (data?.isPreview) {
+        this.lastError = 'Only a 30-second preview is available for this track.';
+        return null;
+      }
+
       return data?.url || null;
     } catch (e) {
       console.warn('[SaavnPlaybackProvider] Error resolving URL from API:', e);
+      this.lastError = 'Error resolving full-length JioSaavn stream URL.';
       return null;
     }
   }
