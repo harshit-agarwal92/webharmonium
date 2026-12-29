@@ -22,7 +22,7 @@ interface SargamHeroShowcaseProps {
 }
 
 const APK_DOWNLOAD_URL =
-  'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/SARGAM.apk';
+  'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/Sargam.apk';
 
 const MOOD_CHIPS = [
   'AUR',
@@ -121,7 +121,7 @@ export const SargamHeroShowcase = React.memo(function SargamHeroShowcase({
 
             <a
               href={APK_DOWNLOAD_URL}
-              download="SARGAM.apk"
+              download="Sargam.apk"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-gradient-to-r from-[#EC4899] to-[#8B5CF6] hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-[0_10px_25px_rgba(236,72,153,0.3)] active:scale-95 transition-all cursor-pointer"
             >

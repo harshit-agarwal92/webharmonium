@@ -6,7 +6,7 @@ import { useInstallPrompt } from '@/hooks/useInstallPrompt';
 import { DownloadCloud, X, Smartphone, Share, MoreVertical } from 'lucide-react';
 
 const APK_DOWNLOAD_URL =
-  'https://github.com/harshit-agarwal92/webharmonium/releases/download/v1.0.0/Sargam.apk';
+  'https://github.com/harshit-agarwal92/webharmonium/releases/latest/download/Sargam.apk';
 
 export const OPEN_INSTALL_MODAL_EVENT = 'sargam:open-install';
 
